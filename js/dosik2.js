@@ -64,7 +64,7 @@ function clean(r){
       callouts:d.callouts.map(function(c){ var o={id:c.id,kind:c.kind||'etc',text:c.text,value:c.value||'',an:c.an}; if(c.moved){o.moved=true;o.x=c.x;o.y=c.y;} if(c.free)o.free=true; return o; }),
       marks:d.marks.map(function(m){ var o={type:m.type}; if(m.rn)o.rn=m.rn; if(m.pn)o.pn=m.pn; if(m.sn!=null)o.sn=m.sn; if(m.dir!=null)o.dir=m.dir; return o; }),
       notes:(d.notes||[]).map(function(n){return {text:n.text};})}:null,
-    parts:(r.parts||[]).map(function(p){return {id:p.id,k:p.k,nm:p.nm,src:p.src||null,pn:p.pn,s:p.s};}),
+    parts:(r.parts||[]).map(function(p){ var o={id:p.id,k:p.k,nm:p.nm,src:p.src||null,pn:p.pn,s:p.s}; if(p.r)o.r=p.r; return o; }),   /* 11-30 r=돌린 각도(45° 단위) */
     tp:{log:(r.tp&&r.tp.log)||[]},pngUrl:r.pngUrl||''};
 }
 var _saveT={};
@@ -402,7 +402,7 @@ function foldArrow(p,s,dir){ var x=p[0],y=p[1],x0=dir>0?x-s:x+s,x1=dir>0?x+s:x-s
   return '<path d="M'+x0+','+y+' Q'+x+','+(y-s*0.55)+' '+x1+','+y+' L'+tip[0]+','+tip[1]+'" fill="none" stroke="#e8402c" stroke-width="3.6" stroke-linecap="round"/><path d="M'+tip[0]+','+tip[1]+' L'+l[0]+','+l[1]+' L'+rr[0]+','+rr[1]+' Z" fill="#e8402c"/>'; }
 function partSVG(r,p,ui,opt2){ var g=geo(r),x=g.x+p.pn[0]*g.w,y=g.y+p.pn[1]*g.h, def=p.k==='custom'?null:allParts().find(function(z){return z.k===p.k;}), on=ui&&st.selPart===p.id;
   var src=(opt2&&opt2[p.src])||p.src, inner=def?def.svg:'<image href="'+esc(src)+'" x="-40" y="-40" width="80" height="80" preserveAspectRatio="xMidYMid meet"/>', hw=(def?def.w:80)/2+8, hh=(def?def.h:80)/2+8;
-  return '<g class="pt" data-pid="'+p.id+'" transform="translate('+x.toFixed(1)+','+y.toFixed(1)+') scale('+p.s+')">'+(on?'<rect x="'+(-hw)+'" y="'+(-hh)+'" width="'+(hw*2)+'" height="'+(hh*2)+'" fill="none" stroke="#e0a800" stroke-width="3" stroke-dasharray="8 6"/>':'')+inner+'</g>'; }
+  return '<g class="pt" data-pid="'+p.id+'" transform="translate('+x.toFixed(1)+','+y.toFixed(1)+')'+(p.r?' rotate('+p.r+')':'')+' scale('+p.s+')">'+(on?'<rect x="'+(-hw)+'" y="'+(-hh)+'" width="'+(hw*2)+'" height="'+(hh*2)+'" fill="none" stroke="#e0a800" stroke-width="3" stroke-dasharray="8 6"/>':'')+inner+'</g>'; }
 function sheetSVG(r,opt){   /* opt.ui=화면(선택·옮기기 표시) / opt.noBase=내보내기용(밑그림은 캔버스에 따로 그림) */
   opt=opt||{}; layout(r);
   var s='', g=geo(r), base=(r.base&&(r.base.data||r.base.url))||r.png||'';
@@ -489,7 +489,7 @@ function shell(){
    +   '<button class="dk2-btn sm dk2-phone" id="dk2-parts" type="button">부품</button><span class="dk2-sep" aria-hidden="true"></span>'
    +   '<span class="dk2-fs" role="group" aria-label="글씨 크기"><button class="dk2-btn sm" id="dk2-fs-down" type="button">글씨 −</button><b id="dk2-fs-val">20pt</b><button class="dk2-btn sm" id="dk2-fs-up" type="button">글씨 +</button></span>'
    +   '<div class="dk2-grow"></div><button class="dk2-btn sm" id="dk2-zoom" type="button" aria-pressed="false">크게 보기</button></div>'
-   +  '<div class="dk2-paper" id="dk2-paper"><div class="dk2-pdock"><div class="dk2-pbar" id="dk2-pbar" role="group" aria-label="고른 부품" hidden><b id="dk2-pname"></b><button class="dk2-btn sm" data-pbar="-" type="button">작게</button><button class="dk2-btn sm" data-pbar="+" type="button">크게</button><button class="dk2-btn sm" data-pbar="del" type="button">빼기</button></div></div><svg id="dk2-sheet" viewBox="0 0 '+PAGE_W+' '+PAGE_H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="도식화 종이"></svg><div class="dk2-empty" id="dk2-empty" hidden></div></div>'
+   +  '<div class="dk2-paper" id="dk2-paper"><div class="dk2-pdock"><div class="dk2-pbar" id="dk2-pbar" role="group" aria-label="고른 부품" hidden><b id="dk2-pname"></b><button class="dk2-btn sm" data-pbar="-" type="button">작게</button><button class="dk2-btn sm" data-pbar="+" type="button">크게</button><button class="dk2-btn sm" data-pbar="l" type="button">왼쪽 45°</button><button class="dk2-btn sm" data-pbar="r" type="button">오른쪽 45°</button><button class="dk2-btn sm" data-pbar="del" type="button">빼기</button></div></div><svg id="dk2-sheet" viewBox="0 0 '+PAGE_W+' '+PAGE_H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="도식화 종이"></svg><div class="dk2-empty" id="dk2-empty" hidden></div></div>'
    +  '<div class="dk2-hint" id="dk2-hint"></div></main>'
    + '<aside class="dk2-col dk2-side" id="dk2-side" aria-label="글쓰기와 부품"><div class="dk2-scroll" id="dk2-side-in"></div></aside>'
    +'</div><div id="dk2-float"></div><div id="dk2-modal"></div>'
@@ -542,7 +542,7 @@ function partsHTML(inFloat){
   var sp=r&&(r.parts||[]).find(function(p){return p.id===st.selPart;});
   return (inFloat?'<div class="dk2-note" style="margin-bottom:8px">눌러서 고르고 → 종이를 누르면 찍혀요</div>':'<h3>부품 서랍 <span class="dk2-n">눌러서 고르고 → 종이를 누르면 찍혀요</span></h3>')
     +'<div class="dk2-tiles">'+tiles+'</div>'+more
-    +(sp?'<div class="dk2-selpart"><b>고른 부품: '+esc(sp.nm)+'</b><span class="dk2-n">크기·빼기는 종이 맨 위 막대에서</span></div>':'');
+    +(sp?'<div class="dk2-selpart"><b>고른 부품: '+esc(sp.nm)+'</b><span class="dk2-n">크기·돌리기·빼기는 종이 맨 위 막대에서</span></div>':'');
 }
 function kindSel(c){ return '<select class="dk2-kind" data-kind="'+c.id+'" aria-label="설명 종류">'+Object.keys(KIND).map(function(k){return '<option value="'+k+'"'+(c.kind===k?' selected':'')+'>'+KIND[k]+'</option>';}).join('')+'</select>'; }
 function countText(r){ var w=r.doc.callouts.filter(written).length; return w+'/'+r.doc.callouts.length+' 씀 · 상자를 누르거나 여기서 바로 쓰기'; }
@@ -610,11 +610,12 @@ function renderSent(){
 function partBase(p){ return p.k==='custom'?2.2:1.4; }
 function partAct(act){ var r=cur(); if(!r)return; var p=(r.parts||[]).find(function(x){return x.id===st.selPart;}); if(!p)return;
   if(act==='del'){ r.parts=r.parts.filter(function(x){return x!==p;}); st.selPart=null; }
+  else if(act==='l'||act==='r'){ p.r=((p.r||0)+(act==='r'?45:315))%360; if(!p.r)delete p.r; }   /* 11-30 사용자 「라벨 45도 회전도 가능하게」 */
   else p.s=Math.max(0.4,Math.min(12,+(p.s*(act==='+'?1.2:1/1.2)).toFixed(2)));
   touch(r); renderSheet(); renderSide(); }
 function renderPartBar(){ var bar=$('dk2-pbar'); if(!bar)return; var r=cur(), p=r&&r.kind!=='old'&&(r.parts||[]).find(function(x){return x.id===st.selPart;});
   bar.hidden=!p; if(!p)return;
-  $('dk2-pname').textContent=(p.nm||'부품')+' '+Math.round(p.s/partBase(p)*100)+'%';
+  $('dk2-pname').textContent=(p.nm||'부품')+' '+Math.round(p.s/partBase(p)*100)+'%'+(p.r?' · '+(p.r===180?'180°':p.r>180?'왼쪽 '+(360-p.r)+'°':'오른쪽 '+p.r+'°'):'');   /* 315° 대신 「왼쪽 45°」 */
   bar.querySelector('[data-pbar="+"]').disabled=p.s>=12; bar.querySelector('[data-pbar="-"]').disabled=p.s<=0.4; }
 function renderAll(){ if(!$('dosik2-root'))return; renderList(); renderTitle(); renderSheet(); renderSide(); renderSent(); }
 
