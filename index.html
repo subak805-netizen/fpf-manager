@@ -5164,7 +5164,7 @@ window._abkCache=window._abkCache||[]; window._hbkCache=window._hbkCache||[]; wi
    ⚠️ 배포할 때마다 APP_BUILD를 올릴 것. 안 올리면 '최신 아님' 알림이 안 뜬다.
    ⚠️ 서버 버전은 APP_BUILD 앞의 BUILD 주석표시로 찾는다 — 그 표시를 지우지 말 것.
       (주석 안에 그 표시를 그대로 쓰면 주석이 거기서 닫혀 문법이 깨진다 — 실제로 한 번 겪음) */
-var APP_BUILD=/*BUILD*/'2026-11-30b';
+var APP_BUILD=/*BUILD*/'2026-12-02a';
 function _verFmt(ts){
   if(!ts)return '기록 없음';
   var d=new Date(ts); if(isNaN(d))return String(ts);
@@ -40505,7 +40505,12 @@ function _scRowHasMeas(r){ if(!r)return false; if(String(r.meas==null?'':r.meas)
 /* 09-28g 세탁후 실측 (요청: 컬러마다 실측·차이 옆에 「세탁후」 적는 칸 + 「세탁후 차이」 = 세탁후 − 실측 자동). 첫 컬러 = r.wash, 나머지 = r.wc[컬러명] */
 function _scWashGet(r,ci,col){ if(!r)return ''; if(ci===0)return r.wash==null?'':String(r.wash); var v=(r.wc&&r.wc[col]!=null)?r.wc[col]:''; return String(v); }
 function _scWashDiff(r,ci,col){ return _scDiff({give:_scMeasGet(r,ci,col),meas:_scWashGet(r,ci,col)}); }   /* 세탁후 − 실측 */
-function _scWashDiffPaint(ri,i,ci,row,col){ var el=document.getElementById('sc-wdiff-'+ri+'-'+i+'-'+ci); if(!el)return; var t=_scWashDiff(row,ci,col); el.textContent=t.txt; el.className='sc-df '+t.cls; }
+/* 12-02a 차이 칸 칠하기 — 예전엔 id 가 「회차-줄」뿐이라 샘플 코멘트 탭과 작지 코멘트 창(또는 다른 아이템 표)이 같이 그려져 있으면
+   getElementById 가 **안 보이는 표**를 칠하고 보이는 표 차이는 옛 값으로 남았다(AR68 3차: 지시 고친 뒤 앞시리 −1.5 = 실측 35 − 2차 지시 36.5).
+   → id 에 아이템 id 를 넣고, 같은 id 인 칸을 전부 칠한다. */
+function _scDfId(id,kind,ri,i,ci){ return 'sc-'+kind+'-'+String(id||'')+'-'+ri+'-'+i+(ci==null?'':'-'+ci); }
+function _scDfPaint(sid,t){ try{ document.querySelectorAll('[id="'+sid+'"]').forEach(function(el){ el.textContent=t.txt; el.className='sc-df '+t.cls; }); }catch(e){} }
+function _scWashDiffPaint(ri,i,ci,row,col,id){ _scDfPaint(_scDfId(id,'wdiff',ri,i,ci),_scWashDiff(row,ci,col)); }
 function scSetWashC(id,ri,i,ci,col,v){
   var it=S.items[id]; if(!it)return;
   var a=_scRounds(it), rr=a[ri]; if(!rr)return;
@@ -40513,7 +40518,7 @@ function scSetWashC(id,ri,i,ci,col,v){
   if(!rows[i])rows[i]={part:'',pat:'',give:'',meas:''};
   if(ci===0)rows[i].wash=v; else { if(!rows[i].wc)rows[i].wc={}; rows[i].wc[col]=v; }
   _scSizeWrite(id,ri,rows);
-  _scWashDiffPaint(ri,i,ci,rows[i],col);
+  _scWashDiffPaint(ri,i,ci,rows[i],col,id);
 }
 function scSetSizeC(id,ri,i,ci,col,v){
   var it=S.items[id]; if(!it)return;
@@ -40522,9 +40527,8 @@ function scSetSizeC(id,ri,i,ci,col,v){
   if(!rows[i])rows[i]={part:'',pat:'',give:'',meas:''};
   if(ci===0)rows[i].meas=v; else { if(!rows[i].mc)rows[i].mc={}; rows[i].mc[col]=v; }
   _scSizeWrite(id,ri,rows);
-  var el=document.getElementById('sc-diff-'+ri+'-'+i+'-'+ci);
-  if(el){ var t=_scDiff({give:rows[i].give,meas:v}); el.textContent=t.txt; el.className='sc-df '+t.cls; }
-  _scWashDiffPaint(ri,i,ci,rows[i],col);
+  _scDfPaint(_scDfId(id,'diff',ri,i,ci),_scDiff({give:rows[i].give,meas:v}));
+  _scWashDiffPaint(ri,i,ci,rows[i],col,id);
 }
 function scSizeMoveTo(id,ri,from,to){
   var it=S.items[id]; if(!it)return;
@@ -40641,11 +40645,10 @@ function scSetSize(id,ri,i,k,v){
     var _n=_scPushPartToSpecs(it,v);
     if(_n&&typeof showToast==='function')showToast('작지 치수표 '+_n+'곳에 「'+String(v).trim()+'」 추가됨');
   }
-  var el=document.getElementById('sc-diff-'+ri+'-'+i);
-  if(el){ var t=_scDiff(rows[i]); el.textContent=t.txt; el.className='sc-df '+t.cls; }
-  if(k==='meas')_scWashDiffPaint(ri,i,0,rows[i],'');
+  _scDfPaint(_scDfId(id,'diff',ri,i),_scDiff(rows[i]));
+  if(k==='meas')_scWashDiffPaint(ri,i,0,rows[i],'',id);
   /* 2026-09-11q 컬러별 표: 지시·패턴을 고치면 컬러마다 있는 차이 칸(sc-diff-ri-i-ci)도 다시 계산 — 안 하면 실측 먼저 적고 지시를 나중에 적을 때 차이가 빈 채로 남는다 */
-  try{ var _cols=_scColors(it); if(_cols.length>=2){ _cols.forEach(function(c,ci){ var e2=document.getElementById('sc-diff-'+ri+'-'+i+'-'+ci); if(!e2)return; var t2=_scDiff({give:rows[i].give,meas:_scMeasGet(rows[i],ci,c)}); e2.textContent=t2.txt; e2.className='sc-df '+t2.cls; }); } }catch(e){}
+  try{ var _cols=_scColors(it); if(_cols.length>=2){ _cols.forEach(function(c,ci){ _scDfPaint(_scDfId(id,'diff',ri,i,ci),_scDiff({give:rows[i].give,meas:_scMeasGet(rows[i],ci,c)})); }); } }catch(e){}
 }
 function _scDiff(r){
   var g=parseFloat(r&&r.give), m=parseFloat(r&&r.meas);
@@ -41020,17 +41023,17 @@ function _scSizeTableHTML(it,rr,_id,ri){
             var mv=_scMeasGet(r,ci,c); var d=_scDiff({give:r.give,meas:mv}); var _cq=esc(c).replace(/'/g,"\\'");
             var wv=_scWashGet(r,ci,c), wd=_scWashDiff(r,ci,c);
             H+='<td class="scc scc'+(ci%4)+'"><input value="'+esc(mv)+'" onkeydown="scSzKey(event,this)" oninput="scSetSizeC(\''+_id+'\','+ri+','+i+','+ci+',\''+_cq+'\',this.value)"></td>'
-              +'<td class="scc scc'+(ci%4)+'"><span class="sc-df '+d.cls+'" id="sc-diff-'+ri+'-'+i+'-'+ci+'">'+esc(d.txt)+'</span></td>'
+              +'<td class="scc scc'+(ci%4)+'"><span class="sc-df '+d.cls+'" id="'+esc(_scDfId(it.id,'diff',ri,i,ci))+'">'+esc(d.txt)+'</span></td>'
               +'<td class="scc scc'+(ci%4)+' scw"><input value="'+esc(wv)+'" onkeydown="scSzKey(event,this)" oninput="scSetWashC(\''+_id+'\','+ri+','+i+','+ci+',\''+_cq+'\',this.value)"></td>'
-              +'<td class="scc scc'+(ci%4)+' scw"><span class="sc-df '+wd.cls+'" id="sc-wdiff-'+ri+'-'+i+'-'+ci+'">'+esc(wd.txt)+'</span></td>';
+              +'<td class="scc scc'+(ci%4)+' scw"><span class="sc-df '+wd.cls+'" id="'+esc(_scDfId(it.id,'wdiff',ri,i,ci))+'">'+esc(wd.txt)+'</span></td>';
           });
         }else{
           var d=_scDiff(r);
           var wd1=_scWashDiff(r,0,'');
           H+='<td><input value="'+esc(r.meas||'')+'" onkeydown="scSzKey(event,this)" oninput="scSetSize(\''+_id+'\','+ri+','+i+',\'meas\',this.value)"></td>'
-            +'<td><span class="sc-df '+d.cls+'" id="sc-diff-'+ri+'-'+i+'">'+esc(d.txt)+'</span></td>'
+            +'<td><span class="sc-df '+d.cls+'" id="'+esc(_scDfId(it.id,'diff',ri,i))+'">'+esc(d.txt)+'</span></td>'
             +'<td class="scw"><input value="'+esc(r.wash||'')+'" onkeydown="scSzKey(event,this)" oninput="scSetWashC(\''+_id+'\','+ri+','+i+',0,\'\',this.value)"></td>'
-            +'<td class="scw"><span class="sc-df '+wd1.cls+'" id="sc-wdiff-'+ri+'-'+i+'-0">'+esc(wd1.txt)+'</span></td>';
+            +'<td class="scw"><span class="sc-df '+wd1.cls+'" id="'+esc(_scDfId(it.id,'wdiff',ri,i,0))+'">'+esc(wd1.txt)+'</span></td>';
         }
         H+=_mv(i)+'</tr>';
       });
