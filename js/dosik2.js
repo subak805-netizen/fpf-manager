@@ -37,7 +37,7 @@ var PARTS=[
   {k:'heart',nm:'하트라벨',w:44,h:40,svg:'<path d="M0 16 C-22 2 -20 -16 -9 -16 C-4 -16 -1 -12 0 -9 C1 -12 4 -16 9 -16 C20 -16 22 2 0 16 Z" fill="#f4b8c8" stroke="#8f8a84" stroke-width="1.6"/>'}
 ];
 function allParts(){ return PARTS.concat((window.DK2_EXTRA_PARTS||[]).filter(function(p){return p&&p.k&&p.svg;})); }
-var st={recs:[],old:[],cur:null,brand:'전체',q:'',sel:null,selPart:null,moving:false,adding:false,placing:null,custom:[],zoom:false,view:'detail',loaded:false,listOpen:false};
+var st={recs:[],old:[],cur:null,brand:'전체',q:'',sel:null,selPart:null,moving:false,adding:false,placing:null,custom:[],zoom:false,view:'detail',loaded:false,listOpen:false,side:false};
 var $=function(id){return document.getElementById(id);};
 /* ⚠️ FPF 의 S 는 전역 let 이라 window.S 로는 안 보임 — 이름으로 직접 읽기 */
 function SS(){ try{ return (typeof S!=='undefined')?S:null; }catch(e){ return null; } }
@@ -500,7 +500,7 @@ function shell(){
   wire();
   return $('dosik2-root');
 }
-function fitHeight(){ var root=$('dosik2-root'); if(!root)return; if(isPhone()){ root.style.height=''; return; }
+function fitHeight(){ var root=$('dosik2-root'); if(!root)return; if(st.side||isPhone()){ root.style.height=''; return; }
   var top=root.getBoundingClientRect().top; root.style.height=Math.max(520,window.innerHeight-top-12)+'px'; }
 
 /* ---------- 목록 ---------- */
@@ -793,7 +793,8 @@ function wire(){
   var setFs=function(dl){ var r=cur(); if(!r||!r.doc)return; r.doc.fs=Math.max(32,Math.min(104,r.doc.fs+dl)); touch(r); renderTitle(); renderSheet(); };
   $('dk2-fs-down').addEventListener('click',function(){ setFs(-4); }); $('dk2-fs-up').addEventListener('click',function(){ setFs(4); });
   $('dk2-info').addEventListener('click',openInfo); $('dk2-export').addEventListener('click',openExport);
-  $('dk2-save').addEventListener('click',function(){ var r=cur(); if(!r||r.kind==='old')return; refreshPreview(r).then(function(){ renderList(); toast(cloudOk()?'저장했어요':'이 기기에 저장했어요 — 로그인하면 다른 기기와 맞춰져요'); }); });
+  $('dk2-save').addEventListener('click',function(){ var r=cur(); if(!r||r.kind==='old')return; refreshPreview(r).then(function(){ renderList(); toast(cloudOk()?'저장했어요':'이 기기에 저장했어요 — 로그인하면 다른 기기와 맞춰져요');
+    if(st.side&&typeof window.dk2OnSaved==='function'){ try{ window.dk2OnSaved({id:r.id,itemId:r.itemId||'',name:r.name||'',png:r.png||''}); }catch(e){ console.warn('[도식화] 작지 칸 바꾸기 실패',e); } } }); });   /* 12-03 작지 옆 칸에서 저장하면 작지 도식화 칸도 (index.html dk2OnSaved) */
   $('dk2-parts').addEventListener('click',function(){
     $('dk2-float').innerHTML='<div class="dk2-floatbox" role="dialog" aria-label="부품 서랍"><div class="dk2-mh"><span>부품 서랍</span><span class="dk2-grow"></span><button type="button" class="dk2-x" id="dk2-float-x" aria-label="닫기">×</button></div><div class="dk2-scroll" style="padding:12px" id="dk2-float-in">'+partsHTML(true)+'</div></div>';
     $('dk2-float-x').addEventListener('click',function(){ $('dk2-float').innerHTML=''; }); });
@@ -859,7 +860,7 @@ function wire(){
     renderSheet(); });
   window.addEventListener('pointerup',function(){ if(drag&&drag.moved){ touch(); if(drag.type==='label')toast('라벨 위치를 옮겼어요 — 가리키던 화살표도 같이 따라가요'); renderSide(); } drag=null; });
   window.addEventListener('pointercancel',function(){ drag=null; });
-  window.addEventListener('resize',function(){ if(!$('dosik2-root')||$('pane-dosik').style.display==='none')return; if(!isPhone())st.view='detail'; applyView(); fitHeight(); renderTitle(); });
+  window.addEventListener('resize',function(){ if(!$('dosik2-root')||(!st.side&&$('pane-dosik').style.display==='none'))return; if(!isPhone())st.view='detail'; applyView(); fitHeight(); renderTitle(); });
 }
 function saveMyParts(){ idbPut({id:'__myparts',del:1,list:st.custom}).catch(function(){}); }
 function selectCallout(id,focus){
@@ -878,6 +879,7 @@ function loadAll(){
     st.old=(a[1]||[]).filter(function(p){return p&&p.png;}).map(function(p){ return {id:'old:'+p.id,kind:'old',name:p.name||'옛 도식화',code:p.code||'',png:p.png,base:{},updated:p.updated||0}; });
     st.loaded=true;
     if(!st.cur||!cur()){ var first=allRecs()[0]; st.cur=first?first.id:null; }
+    if(st.side&&st._sidePick){ var sp=st._sidePick; st._sidePick=null; sp(); applyView(); }   /* 12-03 작지 옆 칸 — 기기 것 읽자마자 이 아이템 도식화로 */
     renderAll();
     return cloudPull().then(function(ch){ if(ch)renderAll(); watchCloud(); });
   });
@@ -890,6 +892,26 @@ window.renderDosikPane=function(opts){
   if(!st.loaded)loadAll().then(function(){ if(opts&&opts.itemId){ var r=st.recs.find(function(x){return x.itemId===opts.itemId&&!x.del;}); if(r){ st.cur=r.id; st.view='detail'; applyView(); renderAll(); } } });
   else { renderAll(); watchCloud(); cloudPull().then(function(ch){ if(ch)rerender(); }); }   /* 11-16 탭 다시 열 때도 클라우드 새 판 받기 */
   setTimeout(fitHeight,60);
+};
+/* 12-03 작지 옆 칸 「도식화」(index.html tpDkToggle) — 이 편집 화면(#dosik2-root) 하나를 작지 옆 칸으로 옮겨 오고, 닫으면 도식화 탭 자리로 되돌린다.
+   화면이 하나뿐이라 id 가 겹치지 않고, 저장·동기화·합치기는 도식화 탭과 100% 같은 길. 이 아이템 도식화가 없으면 목록을 열어 고르게 한다. */
+window.dk2MountSide=function(host,opts){
+  var root=shell(); if(!root||!host)return false;
+  st.side=true; if(root.parentNode!==host)host.appendChild(root); root.classList.add('dk2-in-tp'); root.style.height='';
+  var iid=opts&&opts.itemId;
+  var pick=function(){ st.view='detail'; st.listOpen=false; if(!iid)return; var r=st.recs.find(function(x){return x.itemId===iid&&!x.del;});
+    if(r){ st.cur=r.id; } else { st.cur=null; st.q=''; st.listOpen=true; if(isPhone())st.view='list'; } };
+  pick(); applyView();
+  /* 처음이면 기기 저장소를 읽은 순간 고르고(loadAll 안 _sidePick), 클라우드까지 받은 뒤엔 아직 아무것도 안 골랐을 때만 다시 찾음 — 그 사이 사용자가 고른 건 그대로 */
+  if(!st.loaded){ st._sidePick=pick; loadAll().then(function(){ if(!st.side||st.cur)return; pick(); applyView(); renderAll(); }); }
+  else { renderAll(); watchCloud(); cloudPull().then(function(ch){ if(ch)rerender(); }); }
+  return true;
+};
+window.dk2UnmountSide=function(){
+  var root=$('dosik2-root'); st.side=false; if(!root)return;
+  root.classList.remove('dk2-in-tp'); st.listOpen=false;
+  var pane=$('pane-dosik'); if(pane&&root.parentNode!==pane)pane.appendChild(root);
+  applyView(); fitHeight();
 };
 /* 작지 「도식화」 버튼(dosikPick)이 새 도식화도 고를 수 있게 — 저장 때 만든 그림을 씀 */
 window.dk2PickList=function(){ return idbAll().then(function(rows){ return rows.filter(function(o){return o.id!=='__myparts'&&!o.del&&(o.png||o.pngUrl);}).map(function(o){ return {id:'v2:'+o.id,name:o.name||'',code:o.code||'',png:o.pngUrl||o.png,updated:o.updated||0}; }); }).catch(function(){ return []; }); };
