@@ -147,7 +147,7 @@ function cloudPush(r,_try){
   var live=st.recs.find(function(x){return x.id===r.id;}); if(live)r=live;
   if(r._pushing){ r._pushAgain=true; return r._pushing; }
   _try=_try||0;
-  var uid=window.fbUser.uid, pre='dosik2/'+uid+'/'+r.id, merged=false, base0=0;
+  var uid=window.fbUser.uid, pre='dosik2/'+uid+'/'+r.id, merged=false, base0=0, pdfUp=false;
   var chain=cloudDoc().get().then(function(snap){
     var rem=((snap.exists&&snap.data()&&snap.data().items)||{})[r.id];
     base0=rem?(rem.updated||0):0;
@@ -163,7 +163,7 @@ function cloudPush(r,_try){
   chain=chain.then(function(){ if(r.base.url||!r.base.data)return; return upload(pre+'_base.png',dataToBlob(r.base.data)).then(function(u){ r.base.url=u; }); });
   chain=chain.then(function(){ if(r.png&&!r._pngUp)return upload(pre+'.png',dataToBlob(r.png)).then(function(u){ r.pngUrl=u; r._pngUp=true; }); });
   chain=chain.then(function(){ if(r.kind!=='emb'||!r.pdf||r.pdf.url||!r.pdf.data)return;   /* 12-03h 자수 도안 실제 크기 PDF — 못 올려도 그림·글은 올리고, 다음 저장 때 다시 */
-    return upload(pre+'.pdf',new Blob([dataToBlob(r.pdf.data)],{type:'application/pdf'})).then(function(u){ r.pdf.url=u; })
+    return upload(pre+'.pdf',new Blob([dataToBlob(r.pdf.data)],{type:'application/pdf'})).then(function(u){ r.pdf.url=u; pdfUp=true; })
       .catch(function(e){ console.warn('[도식화] 자수 도안 PDF 올리기 실패',e); if(!r._pdfWarn){ r._pdfWarn=1; toast('PDF를 클라우드에 못 올렸어요 — 이 기기에는 있어요. 다음 저장 때 다시 올려요',4000); } }); });
   /* 11-16d 글 파일은 저장마다 새 이름(jsonPath) — 같은 이름에 두 기기가 번갈아 덮어써서, 합치려고 받은 남의 파일이 이미 내 옛 내용이던 것 */
   var jp='', prevPath='';
@@ -179,7 +179,8 @@ function cloudPush(r,_try){
         var o={items:{}}; o.items[r.id]=rec; tx.set(ref,o,{merge:true}); }); }); })
     .then(function(){ if(prevPath&&prevPath!==jp&&prevPath.indexOf('dosik2/'+uid+'/')===0)window.fbStorage.ref().child(prevPath).delete().catch(function(){});   /* 바뀐 옛 글 파일 정리 */
       r.syncU=r.updated; r.snap=snapOf(r); return saveLocal(r); })
-    .then(function(){ if(merged){ if(r.id===st.cur)toast('다른 곳에서 바뀐 것과 합쳐서 저장했어요'); rerender(); } return true; })
+    .then(function(){ if(merged){ if(r.id===st.cur)toast('다른 곳에서 바뀐 것과 합쳐서 저장했어요'); rerender(); } else if(pdfUp&&r.id===st.cur)rerender();   /* 12-03i PDF 올라간 뒤 「이 기기에만」 글씨 지우기 */
+      return true; })
     .catch(function(e){ if(e&&e.message==='DK2_STALE'&&jp)window.fbStorage.ref().child(jp).delete().catch(function(){});   /* 못 쓴 내 글 파일 지움 */
       if(e&&e.message==='DK2_STALE'&&_try<4){ console.info('[도식화] 올리는 사이 다른 곳이 먼저 저장 — 합쳐서 다시',r.id); return 'retry'; }
       console.warn('[도식화] 클라우드 올리기 실패 — Storage 규칙(dosik2/ 경로) 확인',e); return false; })
