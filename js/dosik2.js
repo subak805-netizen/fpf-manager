@@ -227,7 +227,7 @@ function normalizeRec(r){
   if(r.doc&&r.doc.baseRect){   // annotate.py 가 만든 도식화.json (종이 좌표) → 0~1
     var br=r.doc.baseRect, bx=br[0],by=br[1],bw=br[2],bh=br[3], d=r.doc;
     d.asp=bh/bw; d.fs=d.fs||DEF_FS; d.orient=orientFromPage(d.page,d.orient||'land'); delete d.page;
-    d.callouts=(d.callouts||[]).map(function(c){ var o={id:c.id||newId(),kind:c.kind||'etc',text:c.text||NEW_TEXT,value:'',an:[(c.anchor[0]-bx)/bw,(c.anchor[1]-by)/bh]}; if(c.fixed&&c.box){ o.moved=true; o.x=c.box[0]; o.y=c.box[1]; } return o; });   /* fixed = 클로드가 빈 곳에 놓은 자리 그대로(10-20 아루드 상의) */
+    d.callouts=(d.callouts||[]).map(function(c){ var fr=!c.anchor, ap=fr?(c.box?[c.box[0]+c.box[2]/2,c.box[1]+c.box[3]/2]:[bx+bw/2,by+bh/2]):c.anchor, o={id:c.id||newId(),kind:c.kind||'etc',text:c.text||NEW_TEXT,value:'',an:[(ap[0]-bx)/bw,(ap[1]-by)/bh]}; if(fr)o.free=true; if((c.fixed||fr)&&c.box){ o.moved=true; o.x=c.box[0]; o.y=c.box[1]; } return o; });   /* fixed = 클로드가 빈 곳에 놓은 자리 그대로(10-20 아루드 상의) · 12-03d anchor 없음(null) = 화살표 없는 글(free) — 전엔 c.anchor[0] 에서 멈춰 「파일을 읽지 못했어요」 */
     d.marks=(d.marks||[]).map(function(m){ var o={type:m.type}; if(m.prect)o.rn=[(m.prect[0]-bx)/bw,(m.prect[1]-by)/bh,m.prect[2]/bw,m.prect[3]/bh];
       if(m.pat)o.pn=[(m.pat[0]-bx)/bw,(m.pat[1]-by)/bh]; if(m.pspan)o.sn=m.pspan/bw; if(m.dir!=null)o.dir=m.dir; return o; });
     d.notes=(d.notes||[]).map(function(n){return {text:n.text};}); delete d.baseRect;
