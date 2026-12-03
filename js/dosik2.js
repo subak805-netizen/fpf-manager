@@ -10,10 +10,13 @@
    좌표는 전부 「옷 그림 기준 0~1」(an/rn/pn)로 저장 → 글씨 크기가 바뀌어 옷이 작아져도 화살표·라벨이 따라감. */
 (function(){
 'use strict';
-var LAND={w:3300,h:2334}, PORT={w:2334,h:3300}, PX_PT=3300/841, LEADER_W=2.6, NEW_TEXT='부위) 내용';
+var LAND={w:3300,h:2334}, PORT={w:2334,h:3300}, WIDE={w:3968,h:2334}, PX_PT=3300/841, LEADER_W=2.6, NEW_TEXT='부위) 내용';
 var DEF_FS=78;   /* 기본 글씨 20pt (사용자 10-20, 예전 13pt=52) — 3300px=A4 297mm 기준 */
 var PAGE_W=3300, PAGE_H=2334;   /* 지금 그리는 도식화의 종이 — pageOf(r) 가 바꿔 끼움 (아루드=세로 지시서) */
-function pageOf(r){ var p=(r&&r.doc&&r.doc.orient==='port')||(r&&r.orient==='port')?PORT:LAND; PAGE_W=p.w; PAGE_H=p.h; return p; }
+function pageOf(r){ var o=function(k){ return (r&&r.doc&&r.doc.orient===k)||(r&&r.orient===k); }, p=o('port')?PORT:o('wide')?WIDE:LAND; PAGE_W=p.w; PAGE_H=p.h; return p; }
+/* 12-03 넓은 가로(WIDE 1.7:1) = 가로 지시서 작지 칸(메인 1.76·샘플 1.63)에 꽉 차는 종이. 세로는 A4 와 같아서 글씨·선 굵기(PX_PT) 그대로.
+   종이 종류는 불러온 도식화.json 의 page 비율로 정함: 세로>가로 = port · 가로÷세로 ≥ 1.6 = wide · 그 밖 = 그대로(land) */
+function orientFromPage(pg,dflt){ if(!pg||!pg[0]||!pg[1])return dflt; if(pg[1]>pg[0])return 'port'; if(pg[0]/pg[1]>=1.6)return 'wide'; return dflt; }
 var FONT_STACK='"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
 var KIND={label:'라벨',band:'밴드',stitch:'봉제·스티치',tuck:'턱·주름',lining:'안감·안쪽',art:'아트웍',etc:'기타'};
 var SIDE={top:'옷 위 줄',bottom:'옷 아래 줄',A:'앞판 옆(위)',B:'뒷판 옆(아래)',C:'아래 가운데',F:'빈 곳',Lf:'앞판 왼쪽',Rf:'앞판 오른쪽',Lb:'뒷판 왼쪽',Rb:'뒷판 오른쪽'};
@@ -223,7 +226,7 @@ function normalizeRec(r){
   r.parts=r.parts||[]; r.tp=r.tp||{log:[]}; r.base=r.base||{};
   if(r.doc&&r.doc.baseRect){   // annotate.py 가 만든 도식화.json (종이 좌표) → 0~1
     var br=r.doc.baseRect, bx=br[0],by=br[1],bw=br[2],bh=br[3], d=r.doc;
-    d.asp=bh/bw; d.fs=d.fs||DEF_FS; d.orient=(d.page&&d.page[1]>d.page[0])?'port':(d.orient||'land'); delete d.page;
+    d.asp=bh/bw; d.fs=d.fs||DEF_FS; d.orient=orientFromPage(d.page,d.orient||'land'); delete d.page;
     d.callouts=(d.callouts||[]).map(function(c){ var o={id:c.id||newId(),kind:c.kind||'etc',text:c.text||NEW_TEXT,value:'',an:[(c.anchor[0]-bx)/bw,(c.anchor[1]-by)/bh]}; if(c.fixed&&c.box){ o.moved=true; o.x=c.box[0]; o.y=c.box[1]; } return o; });   /* fixed = 클로드가 빈 곳에 놓은 자리 그대로(10-20 아루드 상의) */
     d.marks=(d.marks||[]).map(function(m){ var o={type:m.type}; if(m.prect)o.rn=[(m.prect[0]-bx)/bw,(m.prect[1]-by)/bh,m.prect[2]/bw,m.prect[3]/bh];
       if(m.pat)o.pn=[(m.pat[0]-bx)/bw,(m.pat[1]-by)/bh]; if(m.pspan)o.sn=m.pspan/bw; if(m.dir!=null)o.dir=m.dir; return o; });
@@ -434,7 +437,7 @@ function sheetSVGExport(r,srcMap){
   try{ return sheetSVG(r,{noBase:true,srcMap:srcMap}); } finally { if(keep)r.doc.callouts=keep; layout(r); }
 }
 function loadImg(src,cors){ return new Promise(function(res,rej){ var im=new Image(); if(cors&&!/^data:/.test(src))im.crossOrigin='anonymous'; im.onload=function(){res(im);}; im.onerror=function(){rej(new Error('그림을 못 불러왔어요'));}; im.src=src; }); }
-function renderPNG(r){   /* A4 PNG(Blob) — 가로 3300×2334 / 세로 2334×3300 */
+function renderPNG(r){   /* 종이 PNG(Blob) — A4 가로 3300×2334 / 세로 2334×3300 / 넓은 가로 3968×2334 */
   pageOf(r); var cv=document.createElement('canvas'); cv.width=PAGE_W; cv.height=PAGE_H; var cx=cv.getContext('2d');
   cx.fillStyle='#fff'; cx.fillRect(0,0,PAGE_W,PAGE_H); layout(r);
   var g=geo(r), base=(r.base&&(r.base.data||r.base.url))||r.png;
@@ -655,7 +658,7 @@ function onImportFiles(e){
   .then(function(img){
     var it=findItem(st._impItem)||(doc&&(findItem(doc.code)||findItem(doc.name)))||null;
     var r=normalizeRec({id:newId(),itemId:it?it.id:'',name:(doc&&doc.name)||(it&&it.name)||imf.name.replace(/\.[^.]+$/,''),code:(it&&it.code)||(doc&&doc.code)||'',
-      base:{data:img.data,w:img.w,h:img.h,url:''},orient:(doc&&doc.page&&doc.page[1]>doc.page[0])?'port':'land',doc:doc?{baseRect:doc.baseRect,page:doc.page,callouts:doc.callouts,marks:doc.marks,notes:doc.notes,fs:doc.fs,ar:doc.ar||undefined}:null,ver:0});
+      base:{data:img.data,w:img.w,h:img.h,url:''},orient:orientFromPage(doc&&doc.page,'land'),doc:doc?{baseRect:doc.baseRect,page:doc.page,callouts:doc.callouts,marks:doc.marks,notes:doc.notes,fs:doc.fs,ar:doc.ar||undefined}:null,ver:0});
     st.recs.push(r); st.cur=r.id; st.view='detail'; renderAll();
     toast('「'+r.name+'」 불러왔어요'+(it?' · '+itemLabel(it)+'에 연결':' — 아이템 연결은 「정보」에서'),3200);
     return refreshPreview(r);
@@ -756,7 +759,7 @@ function openExport(){
   var r=cur(); if(!r)return;
   modal(mhead('내보내기')+'<div class="dk2-mb">'
     +'<label class="dk2-radio on"><input type="radio" name="dk2ex" value="png" checked><div><b>PNG 그림</b><span>카톡·메신저로 공장에 보낼 때</span></div></label>'
-    +'<label class="dk2-radio"><input type="radio" name="dk2ex" value="pdf"><div><b>PDF (A4 '+(pageOf(r)===PORT?'세로':'가로')+')</b><span>인쇄해서 붙일 때</span></div></label>'
+    +'<label class="dk2-radio"><input type="radio" name="dk2ex" value="pdf"><div><b>PDF ('+(pageOf(r)===PORT?'A4 세로':pageOf(r)===WIDE?'넓은 가로 357×210mm':'A4 가로')+')</b><span>인쇄해서 붙일 때</span></div></label>'
     +'<div class="dk2-note">「FPF 파일 저장 폴더」로 저장돼요. 안 쓴 회색 예시 글은 빠져요.</div></div>'
     +'<div class="dk2-ma"><button type="button" class="dk2-btn" data-x>취소</button><button type="button" class="dk2-btn save" id="dk2-ex-ok">저장</button></div>');
   Array.prototype.forEach.call($('dk2-modal').querySelectorAll('.dk2-radio'),function(lb){ lb.addEventListener('click',function(){ Array.prototype.forEach.call($('dk2-modal').querySelectorAll('.dk2-radio'),function(x){x.classList.toggle('on',x===lb);}); lb.querySelector('input').checked=true; }); });
@@ -764,7 +767,7 @@ function openExport(){
     var blobP=r.kind==='old'?fetch(r.png).then(function(x){return x.blob();}):renderPNG(r);
     blobP.then(function(blob){
       if(v==='png')return fpfSaveFile(blob,fileBase(r)+'.png',{mime:'image/png',label:'PNG 저장됨'});
-      return Promise.all([loadJsPDF(),blobToData(blob)]).then(function(a){ var port=pageOf(r)===PORT, pdf=new a[0]({orientation:port?'portrait':'landscape',unit:'mm',format:'a4'}); pdf.addImage(a[1],'PNG',0,0,port?210:297,port?297:210); return fpfSaveFile(pdf.output('blob'),fileBase(r)+'.pdf',{mime:'application/pdf',label:'PDF 저장됨'}); });
+      return Promise.all([loadJsPDF(),blobToData(blob)]).then(function(a){ var pg=pageOf(r), port=pg===PORT, wide=pg===WIDE, pw=port?210:wide?357:297, ph=port?297:210, pdf=new a[0]({orientation:port?'portrait':'landscape',unit:'mm',format:wide?[pw,ph]:'a4'}); pdf.addImage(a[1],'PNG',0,0,pw,ph); return fpfSaveFile(pdf.output('blob'),fileBase(r)+'.pdf',{mime:'application/pdf',label:'PDF 저장됨'}); });
     }).catch(function(e){ console.warn(e); toast('내보내지 못했어요 — '+((e&&e.message)||''),3500); }); });
 }
 
