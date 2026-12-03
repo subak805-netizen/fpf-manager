@@ -37,7 +37,7 @@ var PARTS=[
   {k:'heart',nm:'하트라벨',w:44,h:40,svg:'<path d="M0 16 C-22 2 -20 -16 -9 -16 C-4 -16 -1 -12 0 -9 C1 -12 4 -16 9 -16 C20 -16 22 2 0 16 Z" fill="#f4b8c8" stroke="#8f8a84" stroke-width="1.6"/>'}
 ];
 function allParts(){ return PARTS.concat((window.DK2_EXTRA_PARTS||[]).filter(function(p){return p&&p.k&&p.svg;})); }
-var st={recs:[],old:[],cur:null,brand:'전체',q:'',sel:null,selPart:null,moving:false,adding:false,placing:null,custom:[],zoom:false,view:'detail',loaded:false,listOpen:false,side:false};
+var st={recs:[],old:[],cur:null,brand:'전체',q:'',sel:null,selPart:null,moving:false,adding:false,placing:null,custom:[],zoom:false,view:'detail',loaded:false,listOpen:false,side:false,tab:'dosik',curBy:{}};   /* 12-03h tab = 'dosik'(도식화) | 'emb'(자수 도안) · curBy = 탭마다 보던 것 */
 var $=function(id){return document.getElementById(id);};
 /* ⚠️ FPF 의 S 는 전역 let 이라 window.S 로는 안 보임 — 이름으로 직접 읽기 */
 function SS(){ try{ return (typeof S!=='undefined')?S:null; }catch(e){ return null; } }
@@ -68,11 +68,13 @@ function clean(r){
       marks:d.marks.map(function(m){ var o={type:m.type}; if(m.rn)o.rn=m.rn; if(m.pn)o.pn=m.pn; if(m.sn!=null)o.sn=m.sn; if(m.dir!=null)o.dir=m.dir; return o; }),
       notes:(d.notes||[]).map(function(n){return {text:n.text};})}:null,
     parts:(r.parts||[]).map(function(p){ var o={id:p.id,k:p.k,nm:p.nm,src:p.src||null,pn:p.pn,s:p.s}; if(p.r)o.r=p.r; return o; }),   /* 11-30 r=돌린 각도(45° 단위) */
-    tp:{log:(r.tp&&r.tp.log)||[]},pngUrl:r.pngUrl||''};
+    tp:{log:(r.tp&&r.tp.log)||[]},pngUrl:r.pngUrl||'',
+    kind:r.kind==='emb'?'emb':undefined, memo:r.kind==='emb'?(r.memo||''):undefined,   /* 12-03h 자수 도안(kind:'emb') = 그림(base) + 실제 크기 PDF + 자수 정보 글 */
+    pdf:(r.kind==='emb'&&r.pdf)?{url:r.pdf.url||'',name:r.pdf.name||'',size:r.pdf.size||0}:undefined};
 }
 var _saveT={};
 /* 기기 저장 한 줄 = 클라우드 모양 + 밑그림 그림(data) + 미리보기 + 동기화 기준(syncU·snap — 클라우드로는 안 보냄) */
-function rowOf(r){ var o=clean(r); o.base.data=(r.base&&r.base.data)||''; o.png=r.png||''; o.syncU=r.syncU||0; if(r.snap)o.snap=r.snap; return o; }
+function rowOf(r){ var o=clean(r); o.base.data=(r.base&&r.base.data)||''; if(o.pdf)o.pdf.data=(r.pdf&&r.pdf.data)||''; o.png=r.png||''; o.syncU=r.syncU||0; if(r.snap)o.snap=r.snap; return o; }
 function saveLocal(r){ return idbPut(rowOf(r)).catch(function(e){ console.warn('[도식화] 기기 저장 실패',e); }); }
 function persist(r,immediateCloud){
   r.updated=Date.now();
@@ -94,14 +96,16 @@ function cloudDoc(){ return window.fbDB.collection('users').doc(window.fbUser.ui
 function upload(path,blob){ var ref=window.fbStorage.ref().child(path); return ref.put(blob).then(function(){return ref.getDownloadURL();}); }
 function dataToBlob(u){ var i=u.indexOf(','),head=u.slice(0,i),b=atob(u.slice(i+1)),a=new Uint8Array(b.length); for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k); return new Blob([a],{type:(head.match(/data:([^;]+)/)||[])[1]||'application/octet-stream'}); }
 function jeq(a,b){ return JSON.stringify(a===undefined?null:a)===JSON.stringify(b===undefined?null:b); }
-function snapOf(r){ var c=clean(r); return JSON.stringify({name:c.name,itemId:c.itemId,code:c.code,del:c.del,orient:c.orient,base:{url:c.base.url,w:c.base.w,h:c.base.h},doc:c.doc,parts:c.parts}); }
+function snapOf(r){ var c=clean(r); return JSON.stringify({name:c.name,itemId:c.itemId,code:c.code,del:c.del,orient:c.orient,kind:c.kind,memo:c.memo,pdf:c.pdf,base:{url:c.base.url,w:c.base.w,h:c.base.h},doc:c.doc,parts:c.parts}); }
 function isDirty(r){ return !!r.syncU&&(r.updated||0)>r.syncU; }
 function mergeRemote(loc,rem){
   var S=null; try{ S=loc.snap?JSON.parse(loc.snap):null; }catch(e){ S=null; }
   var L=JSON.parse(snapOf(loc)), R=JSON.parse(snapOf(rem));
   /* 이 기기에서 바꿨으면(snap 과 다름) 이 기기 것, 아니면 클라우드 것. snap 이 없으면(옛 기록) 클라우드 것 */
   var mine=function(a,b){ return !!S&&!jeq(a,b); };
-  ['name','itemId','code','del','orient'].forEach(function(k){ if(!mine(L[k],S&&S[k]))loc[k]=R[k]; });
+  ['name','itemId','code','del','orient','kind','memo'].forEach(function(k){ if(!mine(L[k],S&&S[k])){ if(R[k]===undefined)delete loc[k]; else loc[k]=R[k]; } });
+  if(!mine(L.pdf,S&&S.pdf)){ var sp=!!(loc.pdf&&rem.pdf&&loc.pdf.url&&loc.pdf.url===rem.pdf.url);   /* 자수 도안 PDF = 밑그림처럼: 같은 주소면 기기에 둔 파일 그대로 */
+    if(rem.pdf)loc.pdf={url:rem.pdf.url||'',name:rem.pdf.name||'',size:rem.pdf.size||0,data:sp?(loc.pdf.data||''):''}; else delete loc.pdf; }
   if(!mine(L.base,S&&S.base)){ var same=(loc.base&&loc.base.url)===rem.base.url; loc.base={url:rem.base.url||'',w:rem.base.w,h:rem.base.h,data:same?((loc.base&&loc.base.data)||''):((rem.base&&rem.base.data)||'')}; }
   var Ld=L.doc||{}, Rd=R.doc||{}, Sd=(S&&S.doc)||{};
   if(loc.doc&&rem.doc){
@@ -152,16 +156,21 @@ function cloudPush(r,_try){
     return fetch(rem.jsonUrl,{cache:'no-store'}).then(function(x){return x.json();}).then(function(j){
       mergeRemote(r,normalizeRec(j)); r.syncU=rem.updated; r.updated=Math.max(Date.now(),(rem.updated||0)+1); merged=true;
       console.info('[도식화] 다른 곳에서 바뀐 판을 받아 합쳤어요',r.id);
+      if(r.kind==='emb')return;
       return renderPNG(r).then(function(b){ return blobToData(b); }).then(function(u){ r.png=u; r._pngUp=false; }).catch(function(e){ console.warn('[도식화] 합친 뒤 미리보기 실패',e); });
     });
   });
   chain=chain.then(function(){ if(r.base.url||!r.base.data)return; return upload(pre+'_base.png',dataToBlob(r.base.data)).then(function(u){ r.base.url=u; }); });
   chain=chain.then(function(){ if(r.png&&!r._pngUp)return upload(pre+'.png',dataToBlob(r.png)).then(function(u){ r.pngUrl=u; r._pngUp=true; }); });
+  chain=chain.then(function(){ if(r.kind!=='emb'||!r.pdf||r.pdf.url||!r.pdf.data)return;   /* 12-03h 자수 도안 실제 크기 PDF — 못 올려도 그림·글은 올리고, 다음 저장 때 다시 */
+    return upload(pre+'.pdf',new Blob([dataToBlob(r.pdf.data)],{type:'application/pdf'})).then(function(u){ r.pdf.url=u; })
+      .catch(function(e){ console.warn('[도식화] 자수 도안 PDF 올리기 실패',e); if(!r._pdfWarn){ r._pdfWarn=1; toast('PDF를 클라우드에 못 올렸어요 — 이 기기에는 있어요. 다음 저장 때 다시 올려요',4000); } }); });
   /* 11-16d 글 파일은 저장마다 새 이름(jsonPath) — 같은 이름에 두 기기가 번갈아 덮어써서, 합치려고 받은 남의 파일이 이미 내 옛 내용이던 것 */
   var jp='', prevPath='';
   r._pushing=chain.then(function(){ jp=pre+'.'+Number(r.updated||Date.now()).toString(36)+'.json'; return upload(jp,new Blob([JSON.stringify(clean(r))],{type:'application/json'})); })
     .then(function(jsonUrl){
       var rec={id:r.id,name:r.name||'',code:r.code||'',itemId:r.itemId||'',updated:r.updated,del:r.del||0,jsonUrl:jsonUrl,jsonPath:jp,pngUrl:r.pngUrl||'',baseUrl:r.base.url||''}, ref=cloudDoc();
+      if(r.kind==='emb')rec.kind='emb';   /* Firestore 는 undefined 못 받음 — 자수 도안일 때만 */
       /* 11-16b2 기록하는 순간 다시 확인(트랜잭션) — 올리는 몇 초 사이 다른 기기가 먼저 썼으면 쓰지 않고 받아 합친 뒤 다시 */
       return window.fbDB.runTransaction(function(tx){ return tx.get(ref).then(function(s){
         var now=((s.exists&&s.data()&&s.data().items)||{})[r.id];
@@ -195,6 +204,7 @@ function pullFrom(items){
         mergeRemote(cur2,r); cur2.syncU=rem.updated; cur2.updated=Math.max(Date.now(),(rem.updated||0)+1);
         changed=true; return saveLocal(cur2).then(function(){ refreshPreview(cur2); }); }
       if(cur2&&cur2.base&&cur2.base.data&&cur2.base.url===r.base.url)r.base.data=cur2.base.data;
+      if(cur2&&cur2.pdf&&cur2.pdf.data&&r.pdf&&r.pdf.url&&cur2.pdf.url===r.pdf.url)r.pdf.data=cur2.pdf.data;
       r.syncU=rem.updated; r.snap=snapOf(r);
       return idbPut(rowOf(r)).then(function(){ var i=st.recs.findIndex(function(x){return x.id===id;}); if(i>=0)st.recs[i]=r; else st.recs.push(r); changed=true; });
     }).catch(function(e){ console.warn('[도식화] 받기 실패',id,e); }); });
@@ -452,12 +462,13 @@ function inlineSrcs(r){ var map={}, urls=(r.parts||[]).map(function(p){return p.
 /* 클라우드에 못 올릴 때 작지에 넣는 그림 — 가로 1800px JPEG 로 줄여서(앱 저장 공간 보호, 작지 사진 폴백과 같은 생각) */
 function smallData(blob){ return blobToData(blob).then(function(u){ return loadImg(u); }).then(function(im){ var s=Math.min(1,1800/Math.max(im.naturalWidth,im.naturalHeight)), cv=document.createElement('canvas'); cv.width=Math.round(im.naturalWidth*s); cv.height=Math.round(im.naturalHeight*s); var cx=cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height); cx.drawImage(im,0,0,cv.width,cv.height); return cv.toDataURL('image/jpeg',0.86); }); }
 function blobToData(b){ return new Promise(function(res){ var fr=new FileReader(); fr.onload=function(){res(fr.result);}; fr.readAsDataURL(b); }); }
-function refreshPreview(r){ if(!r||r.kind==='old')return Promise.resolve();
+function refreshPreview(r){ if(!r||r.kind==='old'||r.kind==='emb')return Promise.resolve();
   return renderPNG(r).then(function(b){ return blobToData(b); }).then(function(u){ r.png=u; r._pngUp=false; return persist(r,true); }).catch(function(e){ console.warn('[도식화] 미리보기 그림 실패',e); }); }
 
 /* ---------- 상태 ---------- */
 function stat(r){
   if(r.kind==='old')return {cls:'old',t:'옛 도식화 · 그림만'};
+  if(r.kind==='emb')return r.pdf?{cls:'done',t:'실제 크기 PDF'}:{cls:'text',t:'그림만 · PDF 없음'};
   if(!r.doc)return {cls:'base',t:'밑그림만 · 설명 상자 전'};
   var n=r.doc.callouts.length,w=r.doc.callouts.filter(written).length;
   return w===n?{cls:'done',t:'글 다 씀 '+w+'/'+n}:{cls:'text',t:'글 쓰는 중 '+w+'/'+n};
@@ -480,23 +491,25 @@ function shell(){
    +'<input id="dk2-q" class="dk2-search" placeholder="품번·이름 검색" autocomplete="off" aria-label="도식화 검색">'
    +'<button class="dk2-btn" id="dk2-import" type="button">도식화 파일 불러오기</button></div>'
    +'<div class="dk2-body">'
-   + '<aside class="dk2-col dk2-list" id="dk2-list" aria-label="도식화 목록"><div class="dk2-col-h">도식화 <span class="dk2-n" id="dk2-list-n"></span><div class="dk2-grow"></div><button class="dk2-btn sm dk2-drawer-x" id="dk2-list-x" type="button">닫기</button></div>'
+   + '<aside class="dk2-col dk2-list" id="dk2-list" aria-label="도식화 목록"><div class="dk2-col-h"><span id="dk2-list-t">도식화</span> <span class="dk2-n" id="dk2-list-n"></span><div class="dk2-grow"></div><button class="dk2-btn sm dk2-drawer-x" id="dk2-list-x" type="button">닫기</button></div>'
+   +  '<div class="dk2-seg" id="dk2-seg" role="tablist" aria-label="도식화·자수 도안"></div><div id="dk2-embadd"></div>'
    +  '<div class="dk2-chips" id="dk2-chips"></div><div class="dk2-scroll" id="dk2-cards"></div></aside>'
    + '<main class="dk2-col dk2-stage" id="dk2-stage">'
    +  '<div class="dk2-stage-bar"><button class="dk2-btn sm dk2-back" id="dk2-back" type="button">목록</button>'
    +   '<div class="dk2-ttl"><b id="dk2-ttl"></b><span id="dk2-sub"></span></div><div class="dk2-grow"></div>'
-   +   '<button class="dk2-btn sm" id="dk2-info" type="button">정보</button><button class="dk2-btn" id="dk2-export" type="button">내보내기</button>'
+   +   '<button class="dk2-btn sm" id="dk2-info" type="button">정보</button><button class="dk2-btn" id="dk2-pdf" type="button" hidden>실제 크기 PDF</button><button class="dk2-btn" id="dk2-png" type="button" hidden>PNG 저장</button><button class="dk2-btn" id="dk2-export" type="button">내보내기</button>'
    +   '<button class="dk2-btn save" id="dk2-save" type="button">저장</button></div>'
    +  '<div class="dk2-tool" role="toolbar" aria-label="편집 도구">'
    +   '<button class="dk2-btn sm" id="dk2-add" type="button" aria-pressed="false">＋ 화살표</button><button class="dk2-btn sm" id="dk2-addtext" type="button" aria-pressed="false">＋ 글</button><button class="dk2-btn sm" id="dk2-move" type="button" aria-pressed="false">상자 옮기기</button>'
    +   '<button class="dk2-btn sm dk2-phone" id="dk2-parts" type="button">부품</button><span class="dk2-sep" aria-hidden="true"></span>'
    +   '<span class="dk2-fs" role="group" aria-label="글씨 크기"><button class="dk2-btn sm" id="dk2-fs-down" type="button">글씨 −</button><b id="dk2-fs-val">20pt</b><button class="dk2-btn sm" id="dk2-fs-up" type="button">글씨 +</button></span>'
    +   '<div class="dk2-grow"></div><button class="dk2-btn sm" id="dk2-zoom" type="button" aria-pressed="false">크게 보기</button></div>'
-   +  '<div class="dk2-paper" id="dk2-paper"><svg id="dk2-sheet" viewBox="0 0 '+PAGE_W+' '+PAGE_H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="도식화 종이"></svg><div class="dk2-empty" id="dk2-empty" hidden></div></div><div class="dk2-pbar" id="dk2-pbar" role="group" aria-label="고른 부품" hidden><b id="dk2-pname"></b><button class="dk2-btn sm" data-pbar="-" type="button">작게</button><button class="dk2-btn sm" data-pbar="+" type="button">크게</button><button class="dk2-btn sm" data-pbar="l45" type="button">왼쪽 45°</button><button class="dk2-btn sm" data-pbar="r45" type="button">오른쪽 45°</button><button class="dk2-btn sm" data-pbar="l" type="button">왼쪽 90°</button><button class="dk2-btn sm" data-pbar="r" type="button">오른쪽 90°</button><button class="dk2-btn sm" data-pbar="del" type="button">빼기</button></div>'
+   +  '<div class="dk2-embtool" id="dk2-embtool"><span>보기용 그림이에요. 자수 집에는 <b>실제 크기 PDF</b>를 보내고, 인쇄는 100%(맞춤 끄기)로 — 도안의 cm 막대를 자로 재서 확인</span><div class="dk2-grow"></div><button class="dk2-btn sm" id="dk2-ezoom" type="button" aria-pressed="false">크게 보기</button></div>'
+   +  '<div class="dk2-paper" id="dk2-paper"><svg id="dk2-sheet" viewBox="0 0 '+PAGE_W+' '+PAGE_H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="도식화 종이"></svg><img id="dk2-embimg" class="dk2-embimg" alt="자수 도안"><div class="dk2-empty" id="dk2-empty" hidden></div></div><div class="dk2-pbar" id="dk2-pbar" role="group" aria-label="고른 부품" hidden><b id="dk2-pname"></b><button class="dk2-btn sm" data-pbar="-" type="button">작게</button><button class="dk2-btn sm" data-pbar="+" type="button">크게</button><button class="dk2-btn sm" data-pbar="l45" type="button">왼쪽 45°</button><button class="dk2-btn sm" data-pbar="r45" type="button">오른쪽 45°</button><button class="dk2-btn sm" data-pbar="l" type="button">왼쪽 90°</button><button class="dk2-btn sm" data-pbar="r" type="button">오른쪽 90°</button><button class="dk2-btn sm" data-pbar="del" type="button">빼기</button></div>'
    +  '<div class="dk2-hint" id="dk2-hint"></div></main>'
    + '<aside class="dk2-col dk2-side" id="dk2-side" aria-label="글쓰기와 부품"><div class="dk2-scroll" id="dk2-side-in"></div></aside>'
    +'</div><div id="dk2-float"></div><div id="dk2-modal"></div>'
-   +'<input type="file" id="dk2-file" accept=".json,image/*" multiple hidden><input type="file" id="dk2-file-part" accept="image/*" hidden></div>';
+   +'<input type="file" id="dk2-file" accept=".json,image/*" multiple hidden><input type="file" id="dk2-file-part" accept="image/*" hidden><input type="file" id="dk2-file-emb" accept="image/*,.pdf,application/pdf" multiple hidden></div>';
   wire();
   return $('dosik2-root');
 }
@@ -505,9 +518,22 @@ function fitHeight(){ var root=$('dosik2-root'); if(!root)return; if(st.side||is
 
 /* ---------- 목록 ---------- */
 function allRecs(){ return st.recs.filter(function(r){return !r.del;}).sort(function(a,b){return (b.updated||0)-(a.updated||0);}).concat(st.old); }
+function inTab(r,t){ return (t||st.tab)==='emb'?r.kind==='emb':r.kind!=='emb'; }
+function tabRecs(t){ return allRecs().filter(function(r){ return inTab(r,t); }); }
+function isEmbView(){ var r=cur(); return r?r.kind==='emb':st.tab==='emb'; }
+function setTab(t){ if(st.tab===t)return; st.curBy[st.tab]=st.cur; st.tab=t; var c=st.curBy[t], list=tabRecs();
+  st.cur=(c&&list.some(function(x){return x.id===c;}))?c:((list[0]||{}).id||null);
+  Object.assign(st,{sel:null,selPart:null,placing:null,adding:false,addingText:false,moving:false,brand:'전체'}); renderAll(); }
+function openRec(id){ var r=st.recs.concat(st.old).find(function(x){return x.id===id;});
+  if(r){ var t=r.kind==='emb'?'emb':'dosik'; if(st.tab!==t){ st.curBy[st.tab]=st.cur; st.tab=t; st.brand='전체'; } }
+  Object.assign(st,{cur:id,sel:null,selPart:null,placing:null,adding:false,addingText:false,moving:false,view:'detail',listOpen:false}); applyView(); renderAll(); }
 function thumbSrc(r){ return r.png||r.pngUrl||(r.base&&(r.base.data||r.base.url))||''; }
 function renderList(){
-  var recs=allRecs(), brands=['전체'];
+  var all=allRecs(), nD=all.filter(function(r){return r.kind!=='emb';}).length, nE=all.length-nD, emb=st.tab==='emb';
+  $('dk2-seg').innerHTML=[['dosik','도식화',nD],['emb','자수 도안',nE]].map(function(x){ var on=st.tab===x[0]; return '<button type="button" class="dk2-segb'+(on?' on':'')+'" data-tab="'+x[0]+'" role="tab" aria-selected="'+on+'">'+x[1]+' '+x[2]+'</button>'; }).join('');
+  $('dk2-embadd').innerHTML=emb?'<button type="button" class="dk2-btn dk2-embadd-b" data-embnew>＋ 자수 도안 올리기 (PNG·PDF)</button>':'';
+  $('dk2-list-t').textContent=emb?'자수 도안':'도식화';
+  var recs=tabRecs(), brands=['전체'];
   recs.forEach(function(r){ var b=recBrand(r); if(brands.indexOf(b)<0)brands.push(b); });
   if(brands.indexOf(st.brand)<0)st.brand='전체';
   $('dk2-chips').innerHTML=brands.map(function(b){ return '<button type="button" class="dk2-chip'+(st.brand===b?' on':'')+'" data-b="'+esc(b)+'">'+esc(b)+'</button>'; }).join('');
@@ -519,13 +545,20 @@ function renderList(){
       +'<div class="dk2-thumb">'+(src?'<img alt="" loading="lazy" src="'+esc(src)+'">':'')+'</div>'
       +'<div class="dk2-ci"><div class="dk2-nm">'+esc(r.name||'이름 없음')+'</div><div class="dk2-cd">'+esc((it&&it.code)||r.code||'품번 없음')+' · '+esc(recBrand(r))+'</div>'
       +'<span class="dk2-st '+s.cls+'">'+esc(s.t)+'</span></div></div>'; }).join('')
-    :'<div class="dk2-emptytxt">'+(recs.length?'조건에 맞는 도식화가 없어요.':'아직 도식화가 없어요.<br>클로드에게 받은 <b>도식화 파일</b>을 위의 「도식화 파일 불러오기」로 넣어 주세요.')+'</div>';
+    :'<div class="dk2-emptytxt">'+(recs.length?(emb?'조건에 맞는 자수 도안이 없어요.':'조건에 맞는 도식화가 없어요.')
+      :emb?'아직 자수 도안이 없어요.<br>클로드가 만든 <b>자수 도안 그림(PNG)</b>과 <b>실제 크기 PDF</b>를 위의 「＋ 자수 도안 올리기」로 넣어 주세요.'
+      :'아직 도식화가 없어요.<br>클로드에게 받은 <b>도식화 파일</b>을 위의 「도식화 파일 불러오기」로 넣어 주세요.')+'</div>';
 }
 
 /* ---------- 종이·오른쪽 칸 ---------- */
 function renderSheet(){
-  var r=cur(), svg=$('dk2-sheet'), em=$('dk2-empty');
-  if(!r){ renderPartBar(); svg.innerHTML=''; svg.style.display='none'; em.hidden=false; em.innerHTML='왼쪽 목록에서 도식화를 고르거나, 「도식화 파일 불러오기」로 새 도식화를 넣어 주세요.'; return; }
+  var r=cur(), svg=$('dk2-sheet'), em=$('dk2-empty'), img=$('dk2-embimg');
+  $('dosik2-root').classList.toggle('emb-on',isEmbView());
+  if(!r||r.kind!=='emb'){ if(img.getAttribute('src'))img.removeAttribute('src'); }
+  if(!r){ renderPartBar(); svg.innerHTML=''; svg.style.display='none'; em.hidden=false; em.innerHTML=st.tab==='emb'?'왼쪽 목록에서 자수 도안을 고르거나, 「＋ 자수 도안 올리기」로 새 도안을 넣어 주세요.':'왼쪽 목록에서 도식화를 고르거나, 「도식화 파일 불러오기」로 새 도식화를 넣어 주세요.'; return; }
+  if(r.kind==='emb'){ renderPartBar(); svg.innerHTML=''; var src=(r.base&&(r.base.data||r.base.url))||'';   /* 12-03h 자수 도안 = 그림 그대로 보기 */
+    em.hidden=!!src; if(!src)em.innerHTML='그림이 아직 이 기기에 없어요 — 잠시 뒤 다시 열어 주세요.';
+    if(src&&img.getAttribute('src')!==src)img.setAttribute('src',src); img.classList.toggle('zoom',st.zoom); return; }
   svg.style.display=''; em.hidden=true;
   var pg=pageOf(r); svg.setAttribute('viewBox','0 0 '+pg.w+' '+pg.h); svg.classList.toggle('port',pg===PORT);
   svg.innerHTML=sheetSVG(r,{ui:true}); renderPartBar();
@@ -551,6 +584,7 @@ function kindSel(c){ return '<select class="dk2-kind" data-kind="'+c.id+'" aria-
 function countText(r){ var w=r.doc.callouts.filter(written).length; return w+'/'+r.doc.callouts.length+' 씀 · 상자를 누르거나 여기서 바로 쓰기'; }
 function renderSide(){
   var r=cur(), host=$('dk2-side-in'); if(!r){ host.innerHTML=''; return; }
+  if(r.kind==='emb'){ host.innerHTML=embSideHTML(r); var fp0=$('dk2-float-in'); if(fp0)fp0.innerHTML=''; return; }
   var need=needStatus(r), h='';
   if(r.kind!=='old')h+='<div class="dk2-sec"><h3>필수 표시 확인</h3><div class="dk2-need">'+NEED.map(function(p){ return '<div class="'+(need[p[0]]?'y':'n')+'">'+p[1]+'<i>'+(need[p[0]]?'있음':'없음')+'</i></div>'; }).join('')+'</div></div>';
   if(r.doc){
@@ -570,9 +604,26 @@ function renderSide(){
   } else {
     h+='<div class="dk2-sec"><h3>설명 상자 전</h3><div class="dk2-note">밑그림만 있어요. 클로드가 라벨 상자·화살표·설명 상자를 붙인 도식화 파일을 다시 불러오면 글을 쓸 수 있어요. 그 전에도 <b>＋ 화살표</b>로 직접 더할 수 있어요.</div></div>';
   }
+  var embs=(!st.side&&r.itemId)?st.recs.filter(function(x){ return !x.del&&x.kind==='emb'&&x.itemId===r.itemId; }):[];
+  if(embs.length)h+='<div class="dk2-sec"><h3>같은 아이템 자수 도안</h3>'+embs.map(function(x){ return '<div class="dk2-frow"><span>'+esc(x.name||'이름 없음')+'</span><button type="button" class="dk2-btn sm" data-opendk="'+esc(x.id)+'">자수 도안 열기</button></div>'; }).join('')+'</div>';
   if(r.kind!=='old')h+='<div class="dk2-sec dk2-parts-sec">'+partsHTML()+'</div>';
   host.innerHTML=h;
   var fp=$('dk2-float-in'); if(fp)fp.innerHTML=partsHTML(true);
+}
+/* 12-03h 자수 도안 오른쪽 칸: 파일 · 자수 정보 글 · 같은 아이템 도식화 */
+function fmtSize(n){ n=+n||0; return n>=1048576?(n/1048576).toFixed(1)+'MB':Math.max(1,Math.round(n/1024))+'KB'; }
+function embSideHTML(r){
+  var b=r.base||{}, pd=r.pdf, it=itemOf(r);
+  var sib=it?st.recs.filter(function(x){ return !x.del&&x.kind!=='emb'&&x.itemId===r.itemId; }):[];
+  return '<div class="dk2-sec"><h3>파일</h3>'
+    +'<div class="dk2-frow"><span>보기용 그림</span><b>'+(b.w&&b.h?b.w+'×'+b.h:'있음')+'</b></div>'
+    +'<div class="dk2-frow"><span>인쇄용 PDF</span>'+(pd?'<b>실제 크기 · '+fmtSize(pd.size)+(pd.url?'':' · 이 기기에만')+'</b>':'<b class="warn">없음</b>')+'</div>'
+    +'<div class="dk2-addrow" style="margin:10px 0 0"><button type="button" class="dk2-btn sm" data-embfile>파일 바꾸기</button></div>'
+    +'<div class="dk2-note" style="margin-top:6px">그림이나 PDF 하나만 골라도 그것만 바뀌어요.</div></div>'
+    +'<div class="dk2-sec"><h3>자수 정보 <span class="dk2-n">위치·크기·실 색</span></h3><textarea id="dk2-emb-memo" class="dk2-memo" rows="5" placeholder="예) F 로고 가로 1.2cm&#10;착 좌측 밑단에서 2.5cm 위">'+esc(r.memo||'')+'</textarea></div>'
+    +'<div class="dk2-sec"><h3>같은 아이템 도식화</h3>'+(!it?'<div class="dk2-note">아이템을 연결하면 같은 아이템 도식화가 여기 떠요.</div>'
+      :sib.length?sib.map(function(x){ return '<div class="dk2-frow"><span>'+esc(x.name||'이름 없음')+'</span><button type="button" class="dk2-btn sm" data-opendk="'+esc(x.id)+'">도식화 열기</button></div>'; }).join('')
+      :'<div class="dk2-note">이 아이템 도식화가 아직 없어요.</div>')+'</div>';
 }
 function brandAssets(r){
   var it=r&&itemOf(r); if(!it)return [];
@@ -587,7 +638,12 @@ function assetByKey(r,key){ var f=null; brandAssets(r).forEach(function(g){ g.li
 function placingName(){ var p=allParts().find(function(x){return x.k===st.placing;}); if(p)return p.nm; var c=st.custom.find(function(x){return x.id===st.placing;}); if(c)return c.nm; var a=assetByKey(cur(),st.placing); return a?a.nm:''; }
 function renderTitle(){
   var r=cur();
-  $('dk2-ttl').textContent=r?(r.name||'이름 없음'):'도식화';
+  var emb=isEmbView();
+  $('dk2-ttl').textContent=r?(r.name||'이름 없음'):(st.tab==='emb'?'자수 도안':'도식화');
+  $('dosik2-root').classList.toggle('emb-on',emb);
+  $('dk2-pdf').hidden=$('dk2-png').hidden=!(emb&&r); $('dk2-export').hidden=$('dk2-save').hidden=emb; $('dk2-embtool').hidden=!(emb&&r);
+  if(emb&&r){ $('dk2-pdf').disabled=!r.pdf; $('dk2-pdf').title=r.pdf?'인쇄용 실제 크기 PDF 저장':'PDF가 없어요 — 오른쪽 「파일 바꾸기」로 넣어 주세요'; }
+  $('dk2-ezoom').textContent=st.zoom?'한눈에 보기':'크게 보기'; $('dk2-ezoom').classList.toggle('on',st.zoom); $('dk2-ezoom').setAttribute('aria-pressed',st.zoom);
   var it=r&&itemOf(r);
   var sub=$('dk2-sub'), code=r?((it&&it.code)||r.code||'품번 없음'):'';
   if(!r)sub.textContent='';
@@ -697,32 +753,87 @@ function onImportFiles(e){
     var it=findItem(st._impItem)||(doc&&(findItem(doc.code)||findItem(doc.name)))||null;
     var r=normalizeRec({id:newId(),itemId:it?it.id:'',name:(doc&&doc.name)||(it&&it.name)||imf.name.replace(/\.[^.]+$/,''),code:(it&&it.code)||(doc&&doc.code)||'',
       base:{data:img.data,w:img.w,h:img.h,url:''},orient:orientFromPage(doc&&doc.page,'land'),doc:doc?{baseRect:doc.baseRect,page:doc.page,callouts:doc.callouts,marks:doc.marks,notes:doc.notes,fs:doc.fs,ar:doc.ar||undefined}:null,ver:0});
-    st.recs.push(r); st.cur=r.id; st.view='detail'; renderAll();
+    st.recs.push(r); if(st.tab!=='dosik'){ st.curBy[st.tab]=st.cur; st.tab='dosik'; } st.cur=r.id; st.view='detail'; st.listOpen=false; applyView(); renderAll();
     toast('「'+r.name+'」 불러왔어요'+(it?' · '+itemLabel(it)+'에 연결':' — 아이템 연결은 「정보」에서'),3200);
     return refreshPreview(r);
   }).catch(function(err){ console.warn(err); toast('파일을 읽지 못했어요 — 클로드가 만든 도식화.json·밑그림인지 확인해 주세요',3500); });
 }
 
+/* ---------- 12-03h 자수 도안 올리기·파일 바꾸기·저장 ----------
+   그림(PNG·JPG) = 화면에 보는 것(밑그림 칸 base 에 저장, 도식화와 같은 길로 올라감) · PDF = 자수 집 인쇄용 실제 크기(Storage {id}.pdf). 그림은 꼭, PDF 는 나중에도 됨 */
+function openEmbUpload(r){
+  var rep=!!r;
+  modal(mhead(rep?'자수 도안 파일 바꾸기':'자수 도안 올리기')+'<div class="dk2-mb"><div class="dk2-note">'
+    +(rep?'새 <b>그림(PNG·JPG)</b>이나 <b>실제 크기 PDF</b>를 고르세요. 고른 것만 바뀌고, 자수 정보 글은 그대로예요.'
+      :'클로드가 만든 <b>자수 도안 그림(PNG)</b>과 <b>실제 크기 PDF</b>를 같이 고르세요. 그림은 꼭 필요하고, PDF는 나중에 「파일 바꾸기」로 넣어도 돼요.')+'</div>'
+    +(rep?'':'<label class="dk2-lbl">연결할 아이템</label><input id="dk2-emb-item" class="dk2-search wide" list="dk2-items3" placeholder="품번 · 이름 검색" autocomplete="off"><datalist id="dk2-items3">'+itemOptions()+'</datalist>'
+      +'<label class="dk2-lbl">이름 <span class="dk2-n">(비워 두면 「아이템 이름 자수 도안」)</span></label><input id="dk2-emb-name" class="dk2-search wide" autocomplete="off" placeholder="예) 레글런 이너티 — 자수 위치">')
+    +'</div><div class="dk2-ma"><button type="button" class="dk2-btn" data-x>취소</button><button type="button" class="dk2-btn save" id="dk2-emb-pick">파일 고르기</button></div>');
+  $('dk2-emb-pick').addEventListener('click',function(){
+    if(rep)st._embCtx={id:r.id};
+    else { var t=$('dk2-emb-item').value.trim(), it=findItem(t); if(t&&!it){ toast('그 아이템을 찾지 못했어요 — 목록에서 골라 주세요'); return; }
+      st._embCtx={name:$('dk2-emb-name').value.trim(),itemId:it?it.id:''}; }
+    $('dk2-file-emb').click(); });
+}
+function isPdfFile(f){ return f.type==='application/pdf'||/\.pdf$/i.test(f.name); }
+function onEmbFiles(e){
+  var fs=Array.prototype.slice.call(e.target.files), ctx=st._embCtx||{}; e.target.value=''; st._embCtx=null; closeModal();
+  var imf=fs.find(function(f){return /^image\//.test(f.type);}), pf=fs.find(isPdfFile);
+  var r=ctx.id?st.recs.find(function(x){return x.id===ctx.id;}):null;
+  if(!r&&!imf){ toast('그림 파일(PNG·JPG)이 꼭 필요해요 — PDF만으로는 화면에 못 보여요',3500); return; }
+  if(!imf&&!pf){ toast('그림(PNG·JPG)이나 PDF 파일을 골라 주세요'); return; }
+  if(pf&&pf.size>20*1048576){ toast('PDF가 너무 커요(20MB 넘음) — 클로드에게 작게 다시 만들어 달라고 해 주세요',4000); return; }
+  Promise.all([imf?readURL(imf).then(function(u){ return shrinkImage(u,3300); }):null, pf?readURL(pf):null]).then(function(a){
+    var img=a[0], pdfU=a[1], it;
+    if(!r){ it=ctx.itemId&&SS()&&SS().items?SS().items[ctx.itemId]:null;
+      r=normalizeRec({id:newId(),kind:'emb',itemId:it?it.id:'',code:(it&&it.code)||'',name:ctx.name||(it?(it.name||'')+' 자수 도안':imf.name.replace(/\.[^.]+$/,'')),memo:'',
+        base:{data:img.data,w:img.w,h:img.h,url:''},doc:null,ver:0});
+      st.recs.push(r); }
+    else if(img)r.base={url:'',w:img.w,h:img.h,data:img.data};
+    if(pdfU){ r.pdf={url:'',name:pf.name,size:pf.size,data:pdfU.replace(/^data:[^;,]*/,'data:application/pdf')}; r._pdfWarn=0; }
+    r.ver=(r.ver||0)+1; persist(r,true);
+    if(st.tab!=='emb'){ st.curBy[st.tab]=st.cur; st.tab='emb'; st.brand='전체'; }
+    st.cur=r.id; st.view='detail'; st.listOpen=false; applyView(); renderAll();
+    toast(ctx.id?((img&&pdfU)?'그림과 PDF를 바꿨어요':img?'그림을 바꿨어요':'PDF를 바꿨어요')
+      :'「'+r.name+'」 올렸어요'+(pdfU?'':' — PDF는 오른쪽 「파일 바꾸기」로 넣어 주세요')+(r.itemId?'':' · 아이템 연결은 제목 밑 버튼으로'),3600);
+  }).catch(function(err){ console.warn('[자수 도안]',err); toast('파일을 읽지 못했어요 — PNG·JPG 그림과 PDF인지 확인해 주세요',3500); });
+}
+function embFileBase(r){ var it=itemOf(r), nm=r.name||'자수도안';
+  return String(((it&&it.code)||r.code||'')+'_'+nm).replace(/^_/,'').replace(/[\\/:*?"<>|]/g,'')+(/자수\s*도안/.test(nm)?'':'_자수도안'); }
+function embBlob(r,which){
+  if(which==='pdf'){ if(!r.pdf)return Promise.reject(new Error('PDF가 없어요'));
+    if(r.pdf.data)return Promise.resolve(new Blob([dataToBlob(r.pdf.data)],{type:'application/pdf'}));
+    return fetch(r.pdf.url).then(function(x){ if(!x.ok)throw new Error('PDF를 못 받았어요'); return x.blob(); }).then(function(b){ return new Blob([b],{type:'application/pdf'}); }); }
+  var b=r.base||{}; if(b.data)return Promise.resolve(dataToBlob(b.data));
+  if(b.url)return fetch(b.url).then(function(x){ if(!x.ok)throw new Error('그림을 못 받았어요'); return x.blob(); });
+  return Promise.reject(new Error('그림이 없어요'));
+}
+function embSave(which){ var r=cur(); if(!r||r.kind!=='emb')return;
+  embBlob(r,which).then(function(b){
+    if(which==='pdf')return fpfSaveFile(b,embFileBase(r)+'.pdf',{mime:'application/pdf',label:'실제 크기 PDF 저장됨'});
+    return fpfSaveFile(b,embFileBase(r)+(/jpe?g/.test(b.type)?'.jpg':'.png'),{mime:b.type||'image/png',label:'그림 저장됨'});
+  }).catch(function(e){ console.warn('[자수 도안] 저장 실패',e); toast('저장하지 못했어요 — '+((e&&e.message)||'잠시 후 다시 해 주세요'),3500); }); }
+
 /* ---------- 정보(이름·아이템 연결·지우기) ---------- */
 function openInfo(){
   var r=cur(); if(!r)return;
   if(r.kind==='old'){ modal(mhead('옛 도식화')+'<div class="dk2-mb"><div class="dk2-note">예전 도식화 편집기로 그린 그림이에요. 이름·지우기는 예전 화면에서 해 주세요(새 탭에서는 그림 보기·내보내기만 돼요. 작지에는 작지 칸의 「불러오기」로 넣어요).</div></div><div class="dk2-ma"><button type="button" class="dk2-btn" data-x>닫기</button></div>'); return; }
-  var it=itemOf(r);
-  modal(mhead('도식화 정보')+'<div class="dk2-mb"><label class="dk2-lbl">이름</label><input id="dk2-inf-name" class="dk2-search wide" value="'+esc(r.name||'')+'">'
-    +'<label class="dk2-lbl">연결된 아이템 <span class="dk2-n">(작지로 보내려면 꼭 필요)</span></label><input id="dk2-inf-item" class="dk2-search wide" list="dk2-items2" value="'+esc(itemLabel(it))+'" placeholder="품번 · 이름 검색" autocomplete="off"><datalist id="dk2-items2">'+itemOptions()+'</datalist>'
-    +'<div class="dk2-danger"><button type="button" class="dk2-btn sm ghost" id="dk2-inf-del">이 도식화 지우기</button></div></div>'
+  var it=itemOf(r), what=r.kind==='emb'?'자수 도안':'도식화';
+  modal(mhead(what+' 정보')+'<div class="dk2-mb"><label class="dk2-lbl">이름</label><input id="dk2-inf-name" class="dk2-search wide" value="'+esc(r.name||'')+'">'
+    +'<label class="dk2-lbl">연결된 아이템 <span class="dk2-n">'+(r.kind==='emb'?'(비우면 연결 끊김)':'(작지로 보내려면 꼭 필요)')+'</span></label><input id="dk2-inf-item" class="dk2-search wide" list="dk2-items2" value="'+esc(itemLabel(it))+'" placeholder="품번 · 이름 검색" autocomplete="off"><datalist id="dk2-items2">'+itemOptions()+'</datalist>'
+    +'<div class="dk2-danger"><button type="button" class="dk2-btn sm ghost" id="dk2-inf-del">이 '+what+' 지우기</button></div></div>'
     +'<div class="dk2-ma"><button type="button" class="dk2-btn" data-x>취소</button><button type="button" class="dk2-btn save" id="dk2-inf-ok">저장</button></div>');
   $('dk2-inf-ok').addEventListener('click',function(){ var nm=$('dk2-inf-name').value.trim(), t=$('dk2-inf-item').value.trim(), it2=findItem(t);
     if(t&&!it2){ toast('그 아이템을 찾지 못했어요 — 목록에서 골라 주세요'); return; }
     r.name=nm||r.name; r.itemId=it2?it2.id:''; r.code=it2?(it2.code||''):r.code; closeModal(); persist(r); renderAll(); toast('정보를 저장했어요'); });
   $('dk2-inf-del').addEventListener('click',function(){
-    modal(mhead('도식화 지우기')+'<div class="dk2-mb"><div class="dk2-note"><b>'+esc(r.name)+'</b>을(를) 지울까요? 이미 작지로 보낸 그림은 작지에 그대로 남아요.</div></div><div class="dk2-ma"><button type="button" class="dk2-btn" data-x>취소</button><button type="button" class="dk2-btn" id="dk2-del-ok">지우기</button></div>');
-    $('dk2-del-ok').addEventListener('click',function(){ r.del=Date.now(); persist(r,true); st.cur=(allRecs()[0]||{}).id||null; closeModal(); renderAll();
+    modal(mhead(what+' 지우기')+'<div class="dk2-mb"><div class="dk2-note"><b>'+esc(r.name)+'</b>을(를) 지울까요? '+(r.kind==='emb'?'지운 뒤 30초 안에는 되살릴 수 있어요.':'이미 작지로 보낸 그림은 작지에 그대로 남아요.')+'</div></div><div class="dk2-ma"><button type="button" class="dk2-btn" data-x>취소</button><button type="button" class="dk2-btn" id="dk2-del-ok">지우기</button></div>');
+    $('dk2-del-ok').addEventListener('click',function(){ r.del=Date.now(); persist(r,true); st.cur=(tabRecs()[0]||{}).id||null; closeModal(); renderAll();
       toast('지웠어요 — 30초 안에 「정보」 옆 되살리기',4000); st._undoDel=r; clearTimeout(st._undoT); st._undoT=setTimeout(function(){ st._undoDel=null; renderTitle(); },30000); renderUndo(); });
   });
 }
 function renderUndo(){ var b=$('dk2-undo'); if(st._undoDel){ if(!b){ b=document.createElement('button'); b.id='dk2-undo'; b.className='dk2-btn sm'; b.type='button'; b.textContent='되살리기'; $('dk2-info').after(b);
-    b.addEventListener('click',function(){ var r=st._undoDel; if(!r)return; r.del=0; persist(r,true); st.cur=r.id; st._undoDel=null; b.remove(); renderAll(); toast('되살렸어요'); }); } } else if(b) b.remove(); }
+    b.addEventListener('click',function(){ var r=st._undoDel; if(!r)return; r.del=0; persist(r,true); st._undoDel=null; b.remove(); openRec(r.id); toast('되살렸어요'); }); } } else if(b) b.remove(); }
 
 /* ---------- 작지로 보내기 — 11-17 버튼 뺌(사용자 「작지에서 불러오기만 해도 돼」, 불러오기가 복사본을 넣게 고친 뒤 11-17c). 아래 함수는 안 불림 ---------- */
 function spatRounds(it){ var d=it&&it.techpack; return (d&&Array.isArray(d.spatRounds))?d.spatRounds.slice():[]; }
@@ -794,7 +905,7 @@ function loadJsPDF(){ if(window.jspdf&&window.jspdf.jsPDF)return Promise.resolve
   return new Promise(function(res,rej){ var s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; s.onload=function(){ res(window.jspdf.jsPDF); }; s.onerror=function(){ rej(new Error('PDF 도구를 못 불러왔어요')); }; document.head.appendChild(s); }); }
 function fileBase(r){ var it=itemOf(r); return String(((it&&it.code)||r.code||'')+'_'+(r.name||'도식화')).replace(/^_/,'').replace(/[\\/:*?"<>|]/g,'')+'_도식화'; }
 function openExport(){
-  var r=cur(); if(!r)return;
+  var r=cur(); if(!r||r.kind==='emb')return;
   modal(mhead('내보내기')+'<div class="dk2-mb">'
     +'<label class="dk2-radio on"><input type="radio" name="dk2ex" value="png" checked><div><b>PNG 그림</b><span>카톡·메신저로 공장에 보낼 때</span></div></label>'
     +'<label class="dk2-radio"><input type="radio" name="dk2ex" value="pdf"><div><b>PDF ('+(pageOf(r)===PORT?'A4 세로':pageOf(r)===WIDE?'넓은 가로 357×210mm':'A4 가로')+')</b><span>인쇄해서 붙일 때</span></div></label>'
@@ -814,7 +925,12 @@ var drag=null;
 function wire(){
   $('dk2-q').addEventListener('input',function(e){ st.q=e.target.value; renderList(); });
   $('dk2-chips').addEventListener('click',function(e){ var b=e.target.closest('[data-b]'); if(!b)return; st.brand=b.getAttribute('data-b'); renderList(); });
-  var open=function(id){ Object.assign(st,{cur:id,sel:null,selPart:null,placing:null,adding:false,moving:false,view:'detail',listOpen:false}); applyView(); renderAll(); };
+  var open=openRec;
+  $('dk2-seg').addEventListener('click',function(e){ var b=e.target.closest('[data-tab]'); if(b)setTab(b.getAttribute('data-tab')); });
+  $('dk2-embadd').addEventListener('click',function(e){ if(e.target.closest('[data-embnew]'))openEmbUpload(null); });
+  $('dk2-file-emb').addEventListener('change',onEmbFiles);
+  $('dk2-pdf').addEventListener('click',function(){ embSave('pdf'); }); $('dk2-png').addEventListener('click',function(){ embSave('png'); });
+  $('dk2-ezoom').addEventListener('click',function(){ st.zoom=!st.zoom; renderTitle(); renderSheet(); });
   $('dk2-cards').addEventListener('click',function(e){ var c=e.target.closest('.dk2-card'); if(c)open(c.getAttribute('data-id')); });
   $('dk2-cards').addEventListener('keydown',function(e){ if(e.key==='Enter'){ var c=e.target.closest('.dk2-card'); if(c)open(c.getAttribute('data-id')); } });
   $('dk2-back').addEventListener('click',function(){ if(isPhone())st.view='list'; else st.listOpen=true; applyView(); renderList(); });
@@ -831,15 +947,17 @@ function wire(){
   var setFs=function(dl){ var r=cur(); if(!r||!r.doc)return; r.doc.fs=Math.max(32,Math.min(104,r.doc.fs+dl)); touch(r); renderTitle(); renderSheet(); };
   $('dk2-fs-down').addEventListener('click',function(){ setFs(-4); }); $('dk2-fs-up').addEventListener('click',function(){ setFs(4); });
   $('dk2-info').addEventListener('click',openInfo); $('dk2-export').addEventListener('click',openExport);
-  $('dk2-save').addEventListener('click',function(){ var r=cur(); if(!r||r.kind==='old')return; refreshPreview(r).then(function(){ renderList(); toast(cloudOk()?'저장했어요':'이 기기에 저장했어요 — 로그인하면 다른 기기와 맞춰져요');
+  $('dk2-save').addEventListener('click',function(){ var r=cur(); if(!r||r.kind==='old'||r.kind==='emb')return; refreshPreview(r).then(function(){ renderList(); toast(cloudOk()?'저장했어요':'이 기기에 저장했어요 — 로그인하면 다른 기기와 맞춰져요');
     if(st.side&&typeof window.dk2OnSaved==='function'){ try{ window.dk2OnSaved({id:r.id,itemId:r.itemId||'',name:r.name||'',png:r.png||''}); }catch(e){ console.warn('[도식화] 작지 칸 바꾸기 실패',e); } } }); });   /* 12-03 작지 옆 칸에서 저장하면 작지 도식화 칸도 (index.html dk2OnSaved) */
   $('dk2-parts').addEventListener('click',function(){
     $('dk2-float').innerHTML='<div class="dk2-floatbox" role="dialog" aria-label="부품 서랍"><div class="dk2-mh"><span>부품 서랍</span><span class="dk2-grow"></span><button type="button" class="dk2-x" id="dk2-float-x" aria-label="닫기">×</button></div><div class="dk2-scroll" style="padding:12px" id="dk2-float-in">'+partsHTML(true)+'</div></div>';
     $('dk2-float-x').addEventListener('click',function(){ $('dk2-float').innerHTML=''; }); });
   /* 오른쪽 칸: 글쓰기 */
   var side=$('dk2-side-in');
-  side.addEventListener('focusin',function(e){ var t=e.target.closest('textarea'); if(!t)return; var id=t.id.replace('dk2-ta-',''); if(st.sel!==id){ st.sel=id; renderSheet(); Array.prototype.forEach.call(document.querySelectorAll('.dk2-co'),function(x){ x.classList.toggle('on',x.getAttribute('data-cid')===id); }); } });
-  side.addEventListener('input',function(e){ var t=e.target.closest('textarea'); if(!t)return; var r=cur(), c=r.doc.callouts.find(function(x){return x.id===t.id.replace('dk2-ta-','');}); c.value=t.value; touch(r);
+  side.addEventListener('focusin',function(e){ var t=e.target.closest('textarea'); if(!t||!/^dk2-ta-/.test(t.id))return; var id=t.id.replace('dk2-ta-',''); if(st.sel!==id){ st.sel=id; renderSheet(); Array.prototype.forEach.call(document.querySelectorAll('.dk2-co'),function(x){ x.classList.toggle('on',x.getAttribute('data-cid')===id); }); } });
+  side.addEventListener('input',function(e){ var t=e.target.closest('textarea'); if(!t)return;
+    if(t.id==='dk2-emb-memo'){ var re=cur(); if(re&&re.kind==='emb'){ re.memo=t.value; touch(re); } return; }   /* 12-03h 자수 정보 글 */
+    var r=cur(), c=r.doc.callouts.find(function(x){return x.id===t.id.replace('dk2-ta-','');}); c.value=t.value; touch(r);
     t.rows=Math.max(2,lines(c).length); renderSheet(); renderList(); renderTitle();
     var box=t.closest('.dk2-co'), w=written(c), ws=box.querySelector('.dk2-w'); ws.className='dk2-w '+(w?'y':'e'); ws.textContent=w?'씀':(c.text===NEW_TEXT?'새 화살표':'예시 글');
     var cc=$('dk2-count'); if(cc)cc.textContent=countText(r); });
@@ -847,6 +965,8 @@ function wire(){
   side.addEventListener('focusout',function(e){ if(e.target.closest('textarea'))setTimeout(function(){ var a=document.activeElement; if(!a||!a.closest('#dk2-side-in'))renderSide(); },150); });
   var sideClick=function(e){
     var r=cur(); if(!r)return;
+    if(e.target.closest('[data-embfile]')){ openEmbUpload(r); return; }
+    var od=e.target.closest('[data-opendk]'); if(od){ openRec(od.getAttribute('data-opendk')); return; }
     var am=e.target.closest('[data-addmode]');
     if(am){ $(am.getAttribute('data-addmode')==='adding'?'dk2-add':'dk2-addtext').click(); var sh=$('dk2-sheet'); if(sh)sh.scrollIntoView({block:'center',behavior:'smooth'}); return; }
     var f=e.target.closest('[data-fill]'), cl=e.target.closest('[data-clear]'), dl=e.target.closest('[data-del]'), pt=e.target.closest('[data-part]'), cu=e.target.closest('[data-custom]')||e.target.closest('[data-asset]'), ps=e.target.closest('[data-ps]');
@@ -864,7 +984,7 @@ function wire(){
   /* 종이: 부품 찍기 · 화살표 더하기 · 끌어 옮기기 */
   var sheet=$('dk2-sheet');
   sheet.addEventListener('pointerdown',function(e){
-    var r=cur(); if(!r||r.kind==='old')return; var p=svgPt(e);
+    var r=cur(); if(!r||r.kind==='old'||r.kind==='emb')return; var p=svgPt(e);
     if(st.placing){ var def=allParts().find(function(x){return x.k===st.placing;}), cu=st.custom.find(function(x){return x.id===st.placing;})||assetByKey(r,st.placing), id='p'+Date.now();
       if(!def&&!cu){ st.placing=null; renderAll(); return; }
       r.parts=r.parts||[]; r.parts.push({id:id,k:def?def.k:'custom',nm:def?def.nm:cu.nm,src:cu?(cu.src||cu.img):null,pn:toN(r,p),s:def?1.4:2.2});
@@ -917,7 +1037,7 @@ function loadAll(){
     st.recs=a[0].filter(function(o){return o.id!=='__myparts';}).map(function(o){ var r=normalizeRec(o); return r; });
     st.old=(a[1]||[]).filter(function(p){return p&&p.png;}).map(function(p){ return {id:'old:'+p.id,kind:'old',name:p.name||'옛 도식화',code:p.code||'',png:p.png,base:{},updated:p.updated||0}; });
     st.loaded=true;
-    if(!st.cur||!cur()){ var first=allRecs()[0]; st.cur=first?first.id:null; }
+    if(!st.cur||!cur()){ var first=tabRecs()[0]; st.cur=first?first.id:null; }
     if(st.side&&st._sidePick){ var sp=st._sidePick; st._sidePick=null; sp(); applyView(); }   /* 12-03 작지 옆 칸 — 기기 것 읽자마자 이 아이템 도식화로 */
     renderAll();
     return cloudPull().then(function(ch){ if(ch)renderAll(); watchCloud(); });
@@ -927,8 +1047,9 @@ window.renderDosikPane=function(opts){
   var root=shell(); if(!root)return;
   if(isPhone()&&!st.loaded)st.view='list';
   applyView(); fitHeight();
-  if(opts&&opts.itemId){ st.q=''; var r=st.recs.find(function(x){return x.itemId===opts.itemId&&!x.del;}); if(r){ st.cur=r.id; st.view='detail'; } }
-  if(!st.loaded)loadAll().then(function(){ if(opts&&opts.itemId){ var r=st.recs.find(function(x){return x.itemId===opts.itemId&&!x.del;}); if(r){ st.cur=r.id; st.view='detail'; applyView(); renderAll(); } } });
+  var findD=function(){ return st.recs.find(function(x){return x.itemId===opts.itemId&&!x.del&&x.kind!=='emb';}); }, toD=function(r){ if(st.tab!=='dosik'){ st.curBy[st.tab]=st.cur; st.tab='dosik'; } st.cur=r.id; st.view='detail'; };
+  if(opts&&opts.itemId){ st.q=''; var r=findD(); if(r)toD(r); }
+  if(!st.loaded)loadAll().then(function(){ if(opts&&opts.itemId){ var r=findD(); if(r){ toD(r); applyView(); renderAll(); } } });
   else { renderAll(); watchCloud(); cloudPull().then(function(ch){ if(ch)rerender(); }); }   /* 11-16 탭 다시 열 때도 클라우드 새 판 받기 */
   setTimeout(fitHeight,60);
 };
@@ -938,7 +1059,8 @@ window.dk2MountSide=function(host,opts){
   var root=shell(); if(!root||!host)return false;
   st.side=true; if(root.parentNode!==host)host.appendChild(root); root.classList.add('dk2-in-tp'); root.style.height='';
   var iid=opts&&opts.itemId;
-  var pick=function(){ st.view='detail'; st.listOpen=false; if(!iid)return; var r=st.recs.find(function(x){return x.itemId===iid&&!x.del;});
+  if(st.tab!=='dosik'){ st.curBy[st.tab]=st.cur; st.tab='dosik'; st.cur=st.curBy.dosik||null; }   /* 12-03h 작지 옆 칸은 도식화만(자수 도안 탭 숨김) */
+  var pick=function(){ st.view='detail'; st.listOpen=false; if(!iid)return; var r=st.recs.find(function(x){return x.itemId===iid&&!x.del&&x.kind!=='emb';});
     if(r){ st.cur=r.id; } else { st.cur=null; st.q=''; st.listOpen=true; if(isPhone())st.view='list'; } };
   pick(); applyView();
   /* 처음이면 기기 저장소를 읽은 순간 고르고(loadAll 안 _sidePick), 클라우드까지 받은 뒤엔 아직 아무것도 안 골랐을 때만 다시 찾음 — 그 사이 사용자가 고른 건 그대로 */
@@ -953,5 +1075,5 @@ window.dk2UnmountSide=function(){
   applyView(); fitHeight();
 };
 /* 작지 「도식화」 버튼(dosikPick)이 새 도식화도 고를 수 있게 — 저장 때 만든 그림을 씀 */
-window.dk2PickList=function(){ return idbAll().then(function(rows){ return rows.filter(function(o){return o.id!=='__myparts'&&!o.del&&(o.png||o.pngUrl);}).map(function(o){ return {id:'v2:'+o.id,name:o.name||'',code:o.code||'',png:o.pngUrl||o.png,updated:o.updated||0}; }); }).catch(function(){ return []; }); };
+window.dk2PickList=function(){ return idbAll().then(function(rows){ return rows.filter(function(o){return o.id!=='__myparts'&&!o.del&&o.kind!=='emb'&&(o.png||o.pngUrl);}).map(function(o){ return {id:'v2:'+o.id,name:o.name||'',code:o.code||'',png:o.pngUrl||o.png,updated:o.updated||0}; }); }).catch(function(){ return []; }); };
 })();
