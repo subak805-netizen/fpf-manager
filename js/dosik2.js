@@ -492,7 +492,7 @@ function shell(){
    +   '<button class="dk2-btn sm dk2-phone" id="dk2-parts" type="button">부품</button><span class="dk2-sep" aria-hidden="true"></span>'
    +   '<span class="dk2-fs" role="group" aria-label="글씨 크기"><button class="dk2-btn sm" id="dk2-fs-down" type="button">글씨 −</button><b id="dk2-fs-val">20pt</b><button class="dk2-btn sm" id="dk2-fs-up" type="button">글씨 +</button></span>'
    +   '<div class="dk2-grow"></div><button class="dk2-btn sm" id="dk2-zoom" type="button" aria-pressed="false">크게 보기</button></div>'
-   +  '<div class="dk2-paper" id="dk2-paper"><div class="dk2-pdock"><div class="dk2-pbar" id="dk2-pbar" role="group" aria-label="고른 부품" hidden><b id="dk2-pname"></b><button class="dk2-btn sm" data-pbar="-" type="button">작게</button><button class="dk2-btn sm" data-pbar="+" type="button">크게</button><button class="dk2-btn sm" data-pbar="l45" type="button">왼쪽 45°</button><button class="dk2-btn sm" data-pbar="r45" type="button">오른쪽 45°</button><button class="dk2-btn sm" data-pbar="l" type="button">왼쪽 90°</button><button class="dk2-btn sm" data-pbar="r" type="button">오른쪽 90°</button><button class="dk2-btn sm" data-pbar="del" type="button">빼기</button></div></div><svg id="dk2-sheet" viewBox="0 0 '+PAGE_W+' '+PAGE_H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="도식화 종이"></svg><div class="dk2-empty" id="dk2-empty" hidden></div></div>'
+   +  '<div class="dk2-paper" id="dk2-paper"><svg id="dk2-sheet" viewBox="0 0 '+PAGE_W+' '+PAGE_H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="도식화 종이"></svg><div class="dk2-empty" id="dk2-empty" hidden></div></div><div class="dk2-pbar" id="dk2-pbar" role="group" aria-label="고른 부품" hidden><b id="dk2-pname"></b><button class="dk2-btn sm" data-pbar="-" type="button">작게</button><button class="dk2-btn sm" data-pbar="+" type="button">크게</button><button class="dk2-btn sm" data-pbar="l45" type="button">왼쪽 45°</button><button class="dk2-btn sm" data-pbar="r45" type="button">오른쪽 45°</button><button class="dk2-btn sm" data-pbar="l" type="button">왼쪽 90°</button><button class="dk2-btn sm" data-pbar="r" type="button">오른쪽 90°</button><button class="dk2-btn sm" data-pbar="del" type="button">빼기</button></div>'
    +  '<div class="dk2-hint" id="dk2-hint"></div></main>'
    + '<aside class="dk2-col dk2-side" id="dk2-side" aria-label="글쓰기와 부품"><div class="dk2-scroll" id="dk2-side-in"></div></aside>'
    +'</div><div id="dk2-float"></div><div id="dk2-modal"></div>'
@@ -589,7 +589,11 @@ function renderTitle(){
   var r=cur();
   $('dk2-ttl').textContent=r?(r.name||'이름 없음'):'도식화';
   var it=r&&itemOf(r);
-  $('dk2-sub').textContent=r?(((it&&it.code)||r.code||'품번 없음')+' · '+recBrand(r)+' · '+stat(r).t):'';
+  var sub=$('dk2-sub'), code=r?((it&&it.code)||r.code||'품번 없음'):'';
+  if(!r)sub.textContent='';
+  else if(r.kind==='old')sub.textContent=code+' · '+recBrand(r)+' · '+stat(r).t;
+  else sub.innerHTML=esc(code)+' · '+(it?esc(brandName(it.brandId)||'브랜드 없음')+' · <button type="button" class="dk2-ilbtn" data-ilink aria-haspopup="dialog" title="연결된 아이템 바꾸기">'+esc(it.name||'이름 없음')+' ▾</button>'
+    :'<button type="button" class="dk2-ilbtn need" data-ilink aria-haspopup="dialog">아이템 연결 ▾</button>')+' · '+esc(stat(r).t);   /* 12-03 사용자 「도식화에서 연결할 수 있게」 */
   var editable=!!(r&&r.kind!=='old');
   ['dk2-add','dk2-addtext','dk2-move','dk2-parts','dk2-fs-down','dk2-fs-up','dk2-info'].forEach(function(id){ $(id).disabled=!editable&&id!=='dk2-info'; });
   $('dk2-info').disabled=!r; $('dk2-export').disabled=!r; $('dk2-save').disabled=!editable;
@@ -611,15 +615,16 @@ function renderSent(){
 }
 /* 10-23f 고른 부품 작게·크게·빼기 = 종이 맨 위 가운데에 떠 있는 막대(옆 칸 맨 아래라 안 보이던 것 · 자리 차지 안 해서 종이가 안 밀림). 크기는 처음 찍은 크기 대비 % 로 보여 줌 */
 function partBase(p){ return p.k==='custom'?2.2:1.4; }
+function partMax(p){ return p.k==='custom'?40:12; }   /* 12-03 넣은 그림(상세 그림 등)은 80칸 상자라 12배(종이 폭 ¼)에서 막혀 「크게」가 안 눌렸음 → 40배(종이 폭 가까이)까지. 라벨 등 기본 부품은 12 그대로 */
 function partAct(act){ var r=cur(); if(!r)return; var p=(r.parts||[]).find(function(x){return x.id===st.selPart;}); if(!p)return;
   if(act==='del'){ r.parts=r.parts.filter(function(x){return x!==p;}); st.selPart=null; }
   else if(/^[lr](45)?$/.test(act)){ var step=act.length>1?45:90; p.r=((((p.r||0)+(act.charAt(0)==='r'?step:-step))%360)+360)%360; if(!p.r)delete p.r; }   /* 12-03 사용자 「45도 둬줘」: 45° 버튼(l45·r45) 다시 + 90° 버튼은 정확히 ±90(45→135). 11-30 의 「가까운 90° 칸으로 맞춤」은 뺌 */
-  else p.s=Math.max(0.4,Math.min(12,+(p.s*(act==='+'?1.2:1/1.2)).toFixed(2)));
+  else p.s=Math.max(0.4,Math.min(partMax(p),+(p.s*(act==='+'?1.2:1/1.2)).toFixed(2)));
   touch(r); renderSheet(); renderSide(); }
 function renderPartBar(){ var bar=$('dk2-pbar'); if(!bar)return; var r=cur(), p=r&&r.kind!=='old'&&(r.parts||[]).find(function(x){return x.id===st.selPart;});
   bar.hidden=!p; if(!p)return;
   $('dk2-pname').textContent=(p.nm||'부품')+' '+Math.round(p.s/partBase(p)*100)+'%'+(p.r?' · '+(p.r===180?'180°':p.r>180?'왼쪽 '+(360-p.r)+'°':'오른쪽 '+p.r+'°'):'');   /* 270° 대신 「왼쪽 90°」 · 315° 대신 「왼쪽 45°」 · 225° 대신 「왼쪽 135°」 */
-  bar.querySelector('[data-pbar="+"]').disabled=p.s>=12; bar.querySelector('[data-pbar="-"]').disabled=p.s<=0.4; }
+  bar.querySelector('[data-pbar="+"]').disabled=p.s>=partMax(p); bar.querySelector('[data-pbar="-"]').disabled=p.s<=0.4; }
 function renderAll(){ if(!$('dosik2-root'))return; renderList(); renderTitle(); renderSheet(); renderSide(); renderSent(); }
 
 /* ---------- 좌표 ---------- */
@@ -636,6 +641,39 @@ function itemOptions(){ return Object.values((SS()&&SS().items)||{}).sort(functi
 function findItem(txt){ txt=String(txt||'').trim(); if(!txt)return null; var all=Object.values((SS()&&SS().items)||{});
   return all.find(function(it){ return ((it.code?it.code+' · ':'')+(it.name||''))===txt; })||all.find(function(it){ return it.code&&it.code===txt; })||all.find(function(it){ return it.name===txt; })||null; }
 function itemLabel(it){ return it?((it.code?it.code+' · ':'')+(it.name||'')):''; }
+
+/* ---------- 12-03 아이템 연결 작은 창(제목 밑 「아이템 연결 ▾」) — 누르면 바로 연결·저장, 끊기는 「정보」에서. datalist 안 씀(아이폰 조합 끊김) ---------- */
+function _ilNorm(t){ return String(t||'').toLowerCase().replace(/[\s()\[\]·\-_.,\/]+/g,''); }
+function _ilBig(t){ var o={},n=0; for(var i=0;i<t.length-1;i++){ if(!o[t.substr(i,2)]){o[t.substr(i,2)]=1;n++;} } if(t.length===1){o[t]=1;n=1;} return {m:o,n:n}; }
+function _ilScore(it,base){ var A=_ilBig(_ilNorm(it.name)), B=_ilBig(_ilNorm(base)), k, hit=0; if(!A.n||!B.n)return 0;
+  for(k in A.m)if(B.m[k])hit++; var sc=2*hit/(A.n+B.n), bn=_ilNorm(brandName(it.brandId)); if(bn&&_ilNorm(base).indexOf(bn)>=0)sc+=0.2; return sc; }
+function closeItemLink(){ var b=document.getElementById('dk2-ilink'); if(b)b.remove(); document.removeEventListener('mousedown',_ilOut,true); document.removeEventListener('touchstart',_ilOut,true); }
+function _ilOut(e){ var b=document.getElementById('dk2-ilink'); if(b&&!b.contains(e.target)&&!(e.target.closest&&e.target.closest('[data-ilink]')))closeItemLink(); }
+function openItemLink(btn){
+  var r=cur(); if(!r||r.kind==='old')return;
+  if(document.getElementById('dk2-ilink')){ closeItemLink(); return; }
+  var box=document.createElement('div'); box.id='dk2-ilink'; box.className='dk2-ilink'; box.setAttribute('role','dialog'); box.setAttribute('aria-label','아이템 연결');
+  box.innerHTML='<input id="dk2-il-q" class="dk2-il-q" placeholder="품번 · 이름 검색" autocomplete="off" aria-label="아이템 검색"><div class="dk2-il-list" id="dk2-il-list"></div><div class="dk2-il-note">누르면 바로 연결·저장 · 연결 끊기는 「정보」에서</div>';
+  document.body.appendChild(box);
+  var bb=btn.getBoundingClientRect(), W=Math.min(380,window.innerWidth-16);
+  box.style.width=W+'px'; box.style.left=Math.max(8,Math.min(bb.left,window.innerWidth-W-8))+'px'; box.style.top=(bb.bottom+6)+'px';
+  box.style.maxHeight=Math.max(200,window.innerHeight-bb.bottom-16)+'px';
+  var q=$('dk2-il-q'), list=$('dk2-il-list'), shown=[];
+  function draw(){ var t=_ilNorm(q.value), all=Object.values((SS()&&SS().items)||{}).filter(function(it){ return it&&it.id; });
+    shown=all.map(function(it){ return {it:it,sc:_ilScore(it,r.name||'')}; })
+      .filter(function(o){ return !t||_ilNorm(itemLabel(o.it)+' '+(o.it.season||'')).indexOf(t)>=0; })
+      .sort(function(a,b){ return (b.sc-a.sc)||String(b.it.season||'').localeCompare(String(a.it.season||''))||String(a.it.name||'').localeCompare(String(b.it.name||'')); })
+      .slice(0,t?40:8).map(function(o){ return o.it; });
+    list.innerHTML=shown.length?shown.map(function(it,i){ var on=it.id===r.itemId;
+        return '<button type="button" class="dk2-il-row'+(i===0?' top':'')+(on?' on':'')+'" data-iid="'+esc(it.id)+'"><b>'+esc(it.name||'이름 없음')+'</b> · '+esc(it.code||'품번 없음')+(it.season?' · '+esc(it.season):'')+(on?' <span>지금 연결</span>':'')+'</button>'; }).join('')
+      :'<div class="dk2-il-none">맞는 아이템이 없어요 — 품번이나 이름 일부만 쳐 보세요</div>'; }
+  function pick(id){ var it=SS()&&SS().items&&SS().items[id]; if(!it)return; r.itemId=it.id; r.code=it.code||''; closeItemLink(); persist(r); renderAll(); toast('「'+(it.name||itemLabel(it))+'」에 연결했어요'); }
+  q.addEventListener('input',draw);
+  q.addEventListener('keydown',function(e){ if(e.key==='Escape'){ e.preventDefault(); closeItemLink(); } else if(e.key==='Enter'&&!e.isComposing&&shown[0]){ e.preventDefault(); pick(shown[0].id); } });
+  list.addEventListener('click',function(e){ var b=e.target.closest('[data-iid]'); if(b)pick(b.getAttribute('data-iid')); });
+  draw(); setTimeout(function(){ document.addEventListener('mousedown',_ilOut,true); document.addEventListener('touchstart',_ilOut,true); },0);
+  if(!isPhone())q.focus();
+}
 
 /* ---------- 불러오기 ---------- */
 function openImport(){
@@ -821,6 +859,7 @@ function wire(){
     if(ps){ partAct(ps.getAttribute('data-ps')); }
   };
   $('dk2-pbar').addEventListener('click',function(e){ var b=e.target.closest('[data-pbar]'); if(b)partAct(b.getAttribute('data-pbar')); });
+  $('dk2-sub').addEventListener('click',function(e){ var b=e.target.closest('[data-ilink]'); if(b)openItemLink(b); });
   side.addEventListener('click',sideClick); $('dk2-float').addEventListener('click',sideClick);
   /* 종이: 부품 찍기 · 화살표 더하기 · 끌어 옮기기 */
   var sheet=$('dk2-sheet');
