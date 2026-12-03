@@ -5164,7 +5164,7 @@ window._abkCache=window._abkCache||[]; window._hbkCache=window._hbkCache||[]; wi
    ⚠️ 배포할 때마다 APP_BUILD를 올릴 것. 안 올리면 '최신 아님' 알림이 안 뜬다.
    ⚠️ 서버 버전은 APP_BUILD 앞의 BUILD 주석표시로 찾는다 — 그 표시를 지우지 말 것.
       (주석 안에 그 표시를 그대로 쓰면 주석이 거기서 닫혀 문법이 깨진다 — 실제로 한 번 겪음) */
-var APP_BUILD=/*BUILD*/'2026-12-03a';
+var APP_BUILD=/*BUILD*/'2026-12-03b';
 function _verFmt(ts){
   if(!ts)return '기록 없음';
   var d=new Date(ts); if(isNaN(d))return String(ts);
@@ -19896,13 +19896,14 @@ function _poDetSet(store,oid,sn,v){var o=window[store];if(!o||typeof o!=='object
 // 요청사항·출고 요청 옵션 토글 (스크롤 보존 재렌더)
 function togglePoReqOpt(oid,sn,key,checked){
   var _o=poResolveOrder(oid);var op=_o&&_o.suppliers&&_o.suppliers[sn]; if(!op)return;
-  op.poOpts=op.poOpts||{}; op.poOpts[key]=checked;
+  op.poOpts=op.poOpts||{}; if(op.poOpts._fin)return;   /* 12-03b 완성자재 고정 */
+  op.poOpts[key]=checked;
   savePoOptsDefault(sn,key,checked); saveData(); _renderOTabKeepScroll();
 }
 function togglePoAddrOpt(oid,sn,key,checked){
   var _o=poResolveOrder(oid);var op=_o&&_o.suppliers&&_o.suppliers[sn];
   if(!op)return;
-  op.poOpts=op.poOpts||{};
+  op.poOpts=op.poOpts||{}; if(op.poOpts._fin)return;   /* 12-03b 완성자재 고정 */
   op.poOpts[key]=checked;
   savePoOptsDefault(sn,key,checked);
   // 배타 처리: 한 옵션 켜면 다른 옵션 자동 해제
@@ -20263,7 +20264,7 @@ function _poAtGroup(list){
   for(var i=1;i<list.length;i++){ if(_poAt(list[i])!==first)return ''; }
   return first;
 }
-function _poShowPrice(sup){ return true; }   /* 2026-09-14d 사용자: 「단가 표시는 항상 눌려있게」 — 옛 발주서에 꺼둔 값(showPrice:false)도 무시 */
+function _poShowPrice(sup){ var p=sup&&sup.poOpts; return !(p&&p._fin); }   /* 12-03b 완성자재 고정 카드(_fin)만 끔 — 나머지는 09-14d 그대로 항상 켬 */   /* 2026-09-14d 사용자: 「단가 표시는 항상 눌려있게」 — 옛 발주서에 꺼둔 값(showPrice:false)도 무시 */
 /* 10-02b 라벨·완성자재 수량 기준 — 발주 내용 선택 「재단 장수 + 여분」(poOpts.lblCutBase) 이면 봉제공장 재단 기록 그리드를 쓴다.
    재단 기록이 없거나 컬러·사이즈 이름이 안 맞으면 예전처럼 오더(effective) 그리드. 발주서 숫자만 — 원가·결제 불변. */
 function _poLblGrid(order,oi,it,sn){
@@ -23606,11 +23607,28 @@ function isDefaultPoOpts(p){
   return Object.keys(DEFAULT_PO_OPTS).every(function(k){return (!!p[k])===(!!DEFAULT_PO_OPTS[k]);});
 }
 // 새 거래처(또는 기본값 그대로인 거래처)에만 타입별 기본 체크 적용. 손댄 건 보존.
+/* 12-03b 완성자재만 있는 발주서 = 발주 내용 고정 (사용자 「완성부자재 가는 거는 지금 켜져 있는 것만 켜지게·단가 표시 꺼짐·항상 재단 장수 + 여분, 바뀌지 않게 고정」)
+   켜짐 = 상호·품명 기재 + 출고처 주소까지 포함 + 재단 장수 + 여분. 나머지 요청·출고 칩과 단가 표시는 꺼짐, 버튼은 못 누름(_fin).
+   안 보낸 카드만 맞춘다 — 보낸 카드는 보낸 글 그대로 둔다. 5단위 올림·내림은 그대로 고를 수 있다. */
+function _poFinOnly(sup){ var ms=((sup&&sup.materials)||[]).filter(function(m){return m&&m.type!=='proc';}); return !!ms.length&&ms.every(function(m){return !!m.isFinishSet;}); }
+function _poSentLike(sup){ var st=sup&&sup.status; return st==='sent'||st==='shipped'||st==='arrived'; }
+function _poFinFix(sup){
+  var p=sup.poOpts||{}, np={};
+  Object.keys(DEFAULT_PO_OPTS).forEach(function(k){ np[k]=false; });
+  np.companyLabel=true; np.includeAddr=true; np.showPrice=false; np.lblCutBase=true; np._fin=true; np._typed=true;
+  ['trimRound5','trimRound5By','corrMode'].forEach(function(k){ if(p[k]!==undefined)np[k]=p[k]; });
+  var diff=Object.keys(np).some(function(k){ return JSON.stringify(p[k])!==JSON.stringify(np[k]); })||Object.keys(p).some(function(k){ return !(k in np)&&p[k]; });
+  if(diff)sup.poOpts=np; return diff;
+}
 function applyPoTypeDefaults(o){
   if(!o||!o.suppliers)return; var changed=false;
   for(var sn in o.suppliers){
     var sup=o.suppliers[sn]; if(!sup)continue;
     if(!sup.poOpts)sup.poOpts={};
+    if(!_poSentLike(sup)){
+      if(_poFinOnly(sup)){ if(_poFinFix(sup))changed=true; continue; }
+      if(sup.poOpts._fin){ delete sup.poOpts._fin; sup.poOpts.showPrice=true; changed=true; }   /* 완성자재 말고 다른 자재가 같이 들어오면 고정 풂 */
+    }
     if(sup.poOpts._typed)continue;
     if(isDefaultPoOpts(sup.poOpts)){ var d=PO_TYPE_DEFAULTS[poTypeOf(sup)]; if(d){ var np={}; Object.keys(DEFAULT_PO_OPTS).forEach(function(k){np[k]=false;}); Object.assign(np,d); sup.poOpts=np; } }
     sup.poOpts._typed=true; changed=true;
@@ -24034,6 +24052,16 @@ function _poPreCheck(o,sn,txt,txtM){
     };
     scan(trims,false,onCardT); scan(fabs,true,onCardF);
   });
+  /* 12-03b 「재단 장수 + 여분」인데 재단 장수가 없으면 알림 (사용자 「재단 장수 입력 안 되어 있으면 입력 안 되어 있다고 뜨게」) */
+  try{ var _po=sup.poOpts||{};
+    [['lblCutBase','라벨·완성자재',function(m){return m.orderType==='careLabel'||m.orderType==='mainLabel';}],['trimCutBase','부자재',(typeof _sdCutMat==='function'?_sdCutMat:null)]].forEach(function(cf){
+      if(!_po[cf[0]]||!cf[2])return; var cm=mats.filter(cf[2]); if(!cm.length)return;
+      (o.orderItems||[]).forEach(function(oi){ var it=oi&&S.items[oi.itemId]; if(!it||!cm.some(function(m){return m.itemId===oi.itemId;}))return;
+        var r=_poCutGrid(o,oi,it,false); if(r.cut)return;
+        add({k:'warn',t:(multi?(it.name+' · '):'')+(r.noCut?'재단 장수 입력 안 됨':'재단 컬러·사이즈가 오더와 안 맞음'),d:cf[1]+' 수량을 「재단 장수 + 여분」으로 정했는데 '+(r.noCut?'봉제공장 재단 장수가 아직 입력 안 돼서':'재단 기록의 컬러·사이즈 이름이 오더와 달라서')+' 지금은 오더 수량으로 나가요. 생산 대시보드 재단 칸에 장수를 넣으면 바로 바뀌어요.'});
+      });
+    });
+  }catch(e){}
   var skipN=String(txtM||'').split('\n').filter(function(l){return l.charAt(0)==='\u0007';}).length;
   if(skipN)rows.push({k:'info',t:'발주안함 '+skipN+'줄',d:'줄 그은 자재는 복사·카톡 글에서 빠져요.'});
   return rows;
@@ -24292,9 +24320,11 @@ function poCardHTML(o,sn){
           ${(function(){const r5v=opts.trimRound5||'none';return '<div class="po2-og po2-r5bar"><div class="gl">부자재 수량 단위 <span class="hint">전체 한 번에 · 따로는 아래 로스 줄 끝에서</span></div><div class="po2-seg"><button type="button" class="'+(r5v==='none'?'on':'')+'" onclick="setPoTrimRound(\''+o.id+'\',\''+sn+'\',\'none\')">그대로</button><button type="button" class="'+(r5v==='up'?'on':'')+'" onclick="setPoTrimRound(\''+o.id+'\',\''+sn+'\',\'up\')">5단위 올림</button><button type="button" class="'+(r5v==='down'?'on':'')+'" onclick="setPoTrimRound(\''+o.id+'\',\''+sn+'\',\'down\')">5단위 내림</button></div></div>';})()}
           ${(function(){ /* 10-02b 라벨·완성자재 수량 기준 (미리보기 승인) — 라벨/완성자재가 있는 카드에만 */
               var mats=(sup.materials||[]).filter(function(m){return m&&(m.orderType==='careLabel'||m.orderType==='mainLabel');}); if(!mats.length)return '';
-              var on=!!opts.lblCutBase, hint='';
-              if(on){ var st=[]; (o.orderItems||[]).forEach(function(oi){ var it=S.items[oi.itemId]; if(!it||!mats.some(function(m){return m.itemId===oi.itemId;}))return; var r=_poLblGrid(o,oi,it,sn); st.push(r.cut?('재단 '+num(r.total)+'장'):(r.noCut?'재단 전 — 오더 수량으로':'재단 컬러·사이즈가 안 맞아 오더 수량으로')); }); hint=st.join(' · '); }
-              return '<div class="po2-og"><div class="gl">라벨·완성자재 수량 기준</div><div class="po2-seg"><button type="button" class="'+(on?'':'on')+'" onclick="setPoLblCut(\''+o.id+'\',\''+sn+'\',false)">오더 수량 + 여분</button><button type="button" class="'+(on?'on':'')+'" onclick="setPoLblCut(\''+o.id+'\',\''+sn+'\',true)">재단 장수 + 여분</button></div>'+(hint?'<div class="po2-tip" style="margin-top:6px">'+esc(hint)+'</div>':'')+'</div>';
+              var on=!!opts.lblCutBase, hint='', bad=false, fin=!!opts._fin;
+              if(on){ var st=[]; (o.orderItems||[]).forEach(function(oi){ var it=S.items[oi.itemId]; if(!it||!mats.some(function(m){return m.itemId===oi.itemId;}))return; var r=_poLblGrid(o,oi,it,sn); var pre=((o.orderItems||[]).length>1?(it.name+' '):''); if(!r.cut)bad=true; st.push(pre+(r.cut?('재단 '+num(r.total)+'장'):(r.noCut?'재단 장수 입력 안 됨 — 지금은 오더 수량으로 나가요':'재단 컬러·사이즈가 오더와 안 맞음 — 지금은 오더 수량으로 나가요'))); }); hint=st.join(' · '); }
+              var seg=fin?'<div class="po2-seg"><button type="button" class="on" style="cursor:default" title="완성자재는 항상 재단 장수 + 여분 (고정)">재단 장수 + 여분</button></div>'
+                :'<div class="po2-seg"><button type="button" class="'+(on?'':'on')+'" onclick="setPoLblCut(\''+o.id+'\',\''+sn+'\',false)">오더 수량 + 여분</button><button type="button" class="'+(on?'on':'')+'" onclick="setPoLblCut(\''+o.id+'\',\''+sn+'\',true)">재단 장수 + 여분</button></div>';
+              return '<div class="po2-og"><div class="gl">라벨·완성자재 수량 기준'+(fin?' <span class="hint">완성자재 — 고정</span>':'')+'</div>'+seg+(hint?'<div class="po2-tip" style="margin-top:6px'+(bad?';color:#b91c1c;font-weight:700':'')+'">'+esc(hint)+'</div>':'')+'</div>';
             })()}
           ${(function(){ /* 10-27b 부자재 수량 기준 — 부자재(라벨·완성자재 빼고) 있는 카드에만. 발주서·자재 표·결제 예상 다 같이 */
               var mats=(sup.materials||[]).filter(_sdCutMat); if(!mats.length||/ \(추가발주\)$/.test(String(sn)))return '';
@@ -24303,10 +24333,11 @@ function poCardHTML(o,sn){
               return '<div class="po2-og"><div class="gl">부자재 수량 기준 <span class="hint">발주서·자재 표·결제 예상 다 같이</span></div><div class="po2-seg"><button type="button" class="'+(on?'':'on')+'" onclick="setPoTrimCut(\''+o.id+'\',\''+sn+'\',false)">오더 수량 + 여분</button><button type="button" class="'+(on?'on':'')+'" onclick="setPoTrimCut(\''+o.id+'\',\''+sn+'\',true)">재단 장수 + 여분</button></div>'+(hint?'<div class="po2-tip" style="margin-top:6px">'+esc(hint)+'</div>':'')+'</div>';
             })()}
           ${orderLossCardGroupHTML(o,sn)}
+          ${opts._fin?`<div class="po2-og"><div class="gl">요청·출고·출고처·단가 <span class="hint">완성자재 — 고정</span></div><div class="po2-chips">${PO_OPT_DEFS.filter(d=>opts[d.key]).map(def=>`<button type="button" class="po2-chip on" style="cursor:default" title="완성자재 발주서는 고정이에요">${def.label}</button>`).join('')}<button type="button" class="po2-chip" style="cursor:default" title="완성자재 발주서는 단가를 안 적어요">단가 표시 꺼짐</button></div></div>`:`
           <div class="po2-og"><div class="gl">요청사항</div><div class="po2-chips">${PO_OPT_DEFS.filter(d=>d.cat==='req').map(def=>`<button type="button" class="po2-chip${opts[def.key]?' on':''}" onclick="togglePoReqOpt('${o.id}','${sn}','${def.key}',${opts[def.key]?'false':'true'})">${def.label}</button>`).join('')}</div></div>
           <div class="po2-og"><div class="gl">출고</div><div class="po2-chips">${PO_OPT_DEFS.filter(d=>d.cat==='ship').map(def=>`<button type="button" class="po2-chip${opts[def.key]?' on':''}" onclick="togglePoReqOpt('${o.id}','${sn}','${def.key}',${opts[def.key]?'false':'true'})">${def.label}</button>`).join('')}</div></div>
           <div class="po2-og"><div class="gl">출고처</div><div class="po2-chips">${PO_OPT_DEFS.filter(d=>d.cat==='addr').map(def=>`<button type="button" class="po2-chip${opts[def.key]?' on':''}" onclick="togglePoAddrOpt('${o.id}','${sn}','${def.key}',${opts[def.key]?'false':'true'})">${def.label}</button>`).join('')}</div></div>
-          <div class="po2-og"><div class="gl">단가</div><div class="po2-chips"><button type="button" class="po2-chip on" style="cursor:default" title="항상 켜져 있어요 — 품명 밑줄에 @단가, 네고가를 알면 @정가>네고가">단가 표시</button></div></div>
+          <div class="po2-og"><div class="gl">단가</div><div class="po2-chips"><button type="button" class="po2-chip on" style="cursor:default" title="항상 켜져 있어요 — 품명 밑줄에 @단가, 네고가를 알면 @정가>네고가">단가 표시</button></div></div>`}
           <div class="po2-tip">합포장·픽업 조율 땐 "이름만" (주소까지 보내면 거래처가 바로 발송할 수 있어요)</div>
         </div>
       </details>
@@ -37237,7 +37268,8 @@ function setPoTrimCut(oid,sn,on){
 }
 function setPoLblCut(oid,sn,on){
   var o=poResolveOrder(oid);if(!o||!o.suppliers||!o.suppliers[sn])return;
-  var po=o.suppliers[sn].poOpts=o.suppliers[sn].poOpts||{}; if(on)po.lblCutBase=true; else delete po.lblCutBase;
+  var po=o.suppliers[sn].poOpts=o.suppliers[sn].poOpts||{}; if(po._fin)return;   /* 12-03b 완성자재 = 재단 장수 + 여분 고정 */
+  if(on)po.lblCutBase=true; else delete po.lblCutBase;
   saveData();
   if(typeof _renderOTabKeepScroll==='function')_renderOTabKeepScroll();else if(typeof renderOTab==='function')renderOTab();
 }
