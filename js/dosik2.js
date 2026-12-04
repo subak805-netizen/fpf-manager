@@ -1076,5 +1076,7 @@ window.dk2UnmountSide=function(){
   applyView(); fitHeight();
 };
 /* 작지 「도식화」 버튼(dosikPick)이 새 도식화도 고를 수 있게 — 저장 때 만든 그림을 씀 */
-window.dk2PickList=function(){ return idbAll().then(function(rows){ return rows.filter(function(o){return o.id!=='__myparts'&&!o.del&&o.kind!=='emb'&&(o.png||o.pngUrl);}).map(function(o){ return {id:'v2:'+o.id,name:o.name||'',code:o.code||'',png:o.pngUrl||o.png,updated:o.updated||0}; }); }).catch(function(){ return []; }); };
+/* 12-04a 작지 자수 시트 불러오기(위치 칸·도안 칸)에서는 자수 도안(kind:'emb')도 — opt.emb=도식화+자수 도안, opt.onlyEmb=자수 도안만. 그림 = 올린 그림(base) 그대로.
+   (사용자 「자수도안은 자수 탭 불러오기에 안떠」 — 12-03h 때 빼 두고 「2단계」로 미뤘던 것) 지시서 도식화 칸 등 다른 칸은 예전대로 도식화만 */
+window.dk2PickList=function(opt){ var wE=!!(opt&&opt.emb), oE=!!(opt&&opt.onlyEmb); return idbAll().then(function(rows){ return rows.filter(function(o){ if(o.id==='__myparts'||o.del)return false; if(o.kind==='emb')return (wE||oE)&&!!(o.base&&(o.base.url||o.base.data)); return !oE&&!!(o.png||o.pngUrl); }).map(function(o){ var e=o.kind==='emb'; return {id:'v2:'+o.id,name:o.name||'',code:o.code||'',png:e?(o.base.url||o.base.data):(o.pngUrl||o.png),updated:o.updated||0,emb:e,itemId:o.itemId||''}; }); }).catch(function(){ return []; }); };
 })();
