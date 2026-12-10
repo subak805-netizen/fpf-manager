@@ -207,14 +207,25 @@ function pullFrom(items){
       if(cur2&&cur2.base&&cur2.base.data&&cur2.base.url===r.base.url)r.base.data=cur2.base.data;
       if(cur2&&cur2.pdf&&cur2.pdf.data&&r.pdf&&r.pdf.url&&cur2.pdf.url===r.pdf.url)r.pdf.data=cur2.pdf.data;
       r.syncU=rem.updated; r.snap=snapOf(r);
-      return idbPut(rowOf(r)).then(function(){ var i=st.recs.findIndex(function(x){return x.id===id;}); if(i>=0)st.recs[i]=r; else st.recs.push(r); changed=true; });
+      var put=function(){ var i=st.recs.findIndex(function(x){return x.id===id;}); if(i>=0)st.recs[i]=r; else st.recs.push(r); changed=true; };
+      return idbPut(rowOf(r)).then(put,function(e){ console.warn('[도식화] 기기 저장 실패 — 화면엔 보여 줌',id,e); put(); });   /* 12-10b 기기 저장소가 안 열려도 목록이 비지 않게 */
     }).catch(function(e){ console.warn('[도식화] 받기 실패',id,e); }); });
   });
   st.recs.forEach(function(r){ var rem=items[r.id]; if(!rem||(r.updated||0)>(rem.updated||0)) cloudPush(r); });
   return chain.then(function(){ return changed; });
 }
+/* 12-10b 새로고침하면 보던 탭(도식화)이 로그인보다 먼저 열림 → 그때 받기를 건너뛰고 다시 안 해서, 기기에 저장된 게 없는 화면은 「도식화 0개」로 남았음.
+   로그인 전이면 1초마다 보고(최대 3분) 로그인되는 순간 받기·실시간 받기 */
+var _loginWait=null;
+function pullWhenLogin(){
+  if(_loginWait)return; var n=0;
+  _loginWait=setInterval(function(){
+    if(cloudOk()){ clearInterval(_loginWait); _loginWait=null; if(!st.loaded)return; watchCloud(); cloudPull().then(function(ch){ if(ch)rerender(); }); return; }
+    if(++n>=180){ clearInterval(_loginWait); _loginWait=null; }
+  },1000);
+}
 function cloudPull(){
-  if(!cloudOk())return Promise.resolve(false);
+  if(!cloudOk()){ pullWhenLogin(); return Promise.resolve(false); }
   return cloudDoc().get().then(function(snap){ return pullFrom((snap.exists&&snap.data()&&snap.data().items)||{}); })
     .catch(function(e){ console.warn('[도식화] 클라우드 받기 실패',e); return false; });
 }
