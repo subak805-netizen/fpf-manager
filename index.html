@@ -5184,7 +5184,7 @@ window._abkCache=window._abkCache||[]; window._hbkCache=window._hbkCache||[]; wi
    ⚠️ 배포할 때마다 APP_BUILD를 올릴 것. 안 올리면 '최신 아님' 알림이 안 뜬다.
    ⚠️ 서버 버전은 APP_BUILD 앞의 BUILD 주석표시로 찾는다 — 그 표시를 지우지 말 것.
       (주석 안에 그 표시를 그대로 쓰면 주석이 거기서 닫혀 문법이 깨진다 — 실제로 한 번 겪음) */
-var APP_BUILD=/*BUILD*/'2026-12-10c';
+var APP_BUILD=/*BUILD*/'2026-12-10d';
 function _verFmt(ts){
   if(!ts)return '기록 없음';
   var d=new Date(ts); if(isNaN(d))return String(ts);
@@ -5403,6 +5403,27 @@ function fpfDirReady(){
     return _fsdPerm(h,false).then(function(p){ return p==='granted'?h:null; });
   }).catch(function(){ return null; });
 }
+/* 12-10d 신고 「왜 백업 폴더에 안 들어가고 그냥 다운로드돼?」 — 크롬을 껐다 켜면 폴더 권한이 'prompt'로 풀리는데
+   fpfDirReady 는 묻지 않으니 모든 저장이 조용히 다운로드 폴더로 갔다(다시 연결은 데이터 관리 깊숙이만 있음).
+   → 저장류 버튼을 누르는 순간(사용자 클릭 = 권한 물어도 되는 때) 한 번 권한을 묻는다. 크롬 창에서 「방문할 때마다 허용」을 고르면 다시 안 풀린다.
+   fpfSaveFile 은 그 물음이 끝날 때까지 기다렸다가 폴더에 쓴다. 한 번 거절하면 이 화면에선 다시 안 묻는다. */
+var _fpfDirH=null, _fpfPermP=null, _fpfPermAsked=false;
+try{ if(fpfDirSupported())fpfDirHandle().then(function(h){ _fpfDirH=h||null; }).catch(function(){}); }catch(e){}
+function _fpfAskPermNow(){
+  if(_fpfPermAsked||!_fpfDirH||!_fpfDirH.queryPermission)return _fpfPermP;
+  var h=_fpfDirH;
+  _fpfPermP=h.queryPermission({mode:'readwrite'}).then(function(p){
+    if(p==='granted')return h;
+    _fpfPermAsked=true;
+    return h.requestPermission({mode:'readwrite'}).then(function(p2){ return p2==='granted'?h:null; });
+  }).catch(function(e){ console.warn('[저장 폴더] 권한 묻기 실패',e); return null; });
+  return _fpfPermP;
+}
+try{ document.addEventListener('click',function(e){
+  try{ var b=e.target&&e.target.closest&&e.target.closest('button,a,[onclick],label'); if(!b||!_fpfDirH||_fpfPermAsked)return;
+    var t=String(b.textContent||'')+' '+String(b.title||'');
+    if(/저장|내보내기|PDF|PNG|백업|다운로드|인쇄/.test(t))_fpfAskPermNow(); }catch(_e){}
+},true); }catch(e){}
 /* 폴더가 저장돼는 있는데 권한만 풀린 상태인가? (데이터 관리에 「다시 연결」 버튼을 띄우는 조건) */
 function fpfDirNeedsReconnect(){
   if(!fpfDirSupported())return Promise.resolve(false);
@@ -5418,6 +5439,7 @@ async function fpfPickSaveDir(){
     var p=await _fsdPerm(h,true);
     if(p!=='granted'){ if(typeof showToast==='function')showToast('폴더 권한이 허락되지 않았어요',4000); return null; }
     await idbBkSet(FPF_DIR_KEY,h);
+    _fpfDirH=h; _fpfPermAsked=false; _fpfPermP=null;   /* 12-10d */
     if(typeof showToast==='function')showToast('저장 폴더: '+h.name,4000);
     try{ if(document.getElementById('recovery-overlay'))openRecoveryTool(); }catch(e){}
     return h;
@@ -5442,6 +5464,7 @@ async function fpfReconnectSaveDir(){
 }
 async function fpfClearSaveDir(){
   await idbBkSet(FPF_DIR_KEY,null);
+  _fpfDirH=null; _fpfPermP=null;   /* 12-10d */
   if(typeof showToast==='function')showToast('저장 폴더 해제 — 이제 다운로드 폴더로 저장돼요',3500);
   try{ if(document.getElementById('recovery-overlay'))openRecoveryTool(); }catch(e){}
 }
@@ -5624,8 +5647,11 @@ function _fpfSubFolder(filename,opts){
 async function fpfSaveFile(data,filename,opts){
   opts=opts||{};
   var blob=_fpfToBlob(data,opts.mime);
+  var _needRe=false;
   try{
+    if(_fpfPermP){ try{ await _fpfPermP; }catch(_e){} }   /* 12-10d 클릭 때 물은 권한 답을 기다림 */
     var dir=await fpfDirReady();
+    if(!dir&&fpfDirSupported()){ var _h=await fpfDirHandle().catch(function(){return null;}); if(_h){ _needRe=true; } }
     if(dir){
       var tgt=dir, sub=_fpfSubFolder(filename,opts);
       if(sub){ try{ tgt=await dir.getDirectoryHandle(sub,{create:true}); }catch(e){ console.warn('[fpfSaveFile] 하위 폴더 못 엶 → 바깥에',sub,e); tgt=dir; sub=''; } }
@@ -5638,7 +5664,7 @@ async function fpfSaveFile(data,filename,opts){
     }
   }catch(e){ console.warn('[fpfSaveFile] 폴더 저장 실패 → 다운로드로',e); }
   _fpfDownload(blob,filename);
-  if(!opts.silent&&typeof showToast==='function')showToast((opts.label||'저장됨')+' — 다운로드 폴더',3500);
+  if(!opts.silent&&typeof showToast==='function')showToast((opts.label||'저장됨')+' — 다운로드 폴더'+(_needRe?' (저장 폴더 연결이 풀려 있어요 — 설정·데이터 › 데이터 관리 「저장 폴더 다시 연결」)':''),_needRe?6000:3500);
   return {where:'download',name:filename};
 }
 /* 오래된 자동백업 정리 — 「패션생산관리_자동백업_*.json」만 대상.
