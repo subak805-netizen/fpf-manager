@@ -5184,7 +5184,7 @@ window._abkCache=window._abkCache||[]; window._hbkCache=window._hbkCache||[]; wi
    ⚠️ 배포할 때마다 APP_BUILD를 올릴 것. 안 올리면 '최신 아님' 알림이 안 뜬다.
    ⚠️ 서버 버전은 APP_BUILD 앞의 BUILD 주석표시로 찾는다 — 그 표시를 지우지 말 것.
       (주석 안에 그 표시를 그대로 쓰면 주석이 거기서 닫혀 문법이 깨진다 — 실제로 한 번 겪음) */
-var APP_BUILD=/*BUILD*/'2026-12-15b';
+var APP_BUILD=/*BUILD*/'2026-12-15c';
 function _verFmt(ts){
   if(!ts)return '기록 없음';
   var d=new Date(ts); if(isNaN(d))return String(ts);
@@ -37252,6 +37252,40 @@ function careLabelChipsHTML(i,t){
   var lbs=_careBrandLabels(), names=Array.isArray(t.labelNames)?t.labelNames.slice():[], bid=_careBrandId();
   return _lblCheckBox(i,'care',lbs,names,bid,bid?'브랜드관리에 케어라벨을 먼저 등록하세요 — 「＋ 새 라벨」로 바로 등록해도 돼요':'아이템 브랜드를 먼저 고르세요');
 }
+/* 12-15c 라벨명(체크칸)을 바꾸면 「라벨 이름」(발주 규격·단가)도 같이 맞춘다 (사용자 「무광 가로15로 바꿨는데 발주서에 계속 30」 → 「체크하면 다 그걸로 되게」).
+   찾는 순서: ① 단가장 항목에 기억된 짝(brandLabels) ② 이름 생김새 — 가로 숫자가 같고, 무광/유광·양면/단면이 반대가 아니며, 겹치는 낱말이 가장 많은 것 하나.
+   체크한 것이 여러 개면 모두 같은 단가장 이름일 때만. 못 찾으면 안 바꾸고 「발주서엔 ○○로 나가요」 알림. */
+function _careSpecFromNames(t){
+  var names=(Array.isArray(t&&t.labelNames)?t.labelNames:[]).map(function(x){ return String(x||'').trim(); }).filter(Boolean); if(!names.length)return null;
+  var sup=String((t&&t.supplier)||CARE_LABEL_SUP||'').trim(), pb=S.priceBook&&S.priceBook[sup]; if(!pb||!pb.materials)return null;
+  var bid=''; try{ bid=_pbLabelBid(t); }catch(e){}
+  var ents=Object.keys(pb.materials).map(function(k){ var m=pb.materials[k]; if(!m||m.type==='fabric')return null; var nm=String(m.name||(pbDecodeKey(k)||[])[0]||'').trim(); return nm?{m:m,name:nm}:null; }).filter(Boolean);
+  var W=['무광','유광','양면','단면','불변','공단'], OPP=[['무광','유광'],['양면','단면']];
+  var has=function(a,x){ return a.indexOf(x)>=0; };
+  var pick=function(nm){
+    if(bid){ var pr=ents.filter(function(e){ var v=e.m.brandLabels&&e.m.brandLabels[bid]; return Array.isArray(v)&&v.indexOf(nm)>=0; }); if(pr.length===1)return pr[0].name; }
+    var w=(nm.match(/(\d{2,3})/)||[])[1]; if(!w)return null;
+    var best=null,bs=-1,tie=false;
+    ents.forEach(function(e){ if((e.name.match(/(\d{2,3})/)||[])[1]!==w)return;
+      if(OPP.some(function(o){ return (has(nm,o[0])&&has(e.name,o[1]))||(has(nm,o[1])&&has(e.name,o[0])); }))return;
+      var sc=W.filter(function(x){ return has(nm,x)&&has(e.name,x); }).length;
+      if(sc>bs){ bs=sc; best=e.name; tie=false; } else if(sc===bs&&e.name!==best)tie=true; });
+    return (best&&!tie)?best:null;
+  };
+  var res=names.map(pick); if(res.some(function(x){ return !x; }))return null;
+  return res.every(function(x){ return x===res[0]; })?res[0]:null;
+}
+function _careSyncSpec(i){
+  var t=formTrims[i]; if(!t||t.orderType!=='careLabel')return;
+  if(!(Array.isArray(t.labelNames)&&t.labelNames.filter(Boolean).length))return;
+  var cur=String(t.labelName||'').trim(), sp=null; try{ sp=_careSpecFromNames(t); }catch(e){}
+  if(sp){ if(sp===cur)return;
+    t.labelName=sp;
+    try{ var db=window._careLabelDB||buildCareLabelDB(); var rec=db&&db[sp]; if(rec&&+rec.price>0)t.unitPrice=+rec.price; }catch(e){}
+    if(typeof showToast==='function')showToast('라벨 이름(발주 규격)도 「'+sp+'」로 바꿨어요'+(cur?' — 전: '+cur:''),4500);
+    return; }
+  if(cur&&t.labelNames.indexOf(cur)<0&&typeof showToast==='function')showToast('체크한 라벨에 맞는 단가장 이름을 못 찾았어요 — 발주서엔 「'+cur+'」로 나가요. 「라벨 이름」 칸을 직접 골라 주세요',6000);
+}
 function addCareLabelEntry(i,sel){
   var nm=(sel&&sel.value)||''; if(!nm)return;
   colTR(); if(!formTrims[i])return;
@@ -37267,6 +37301,7 @@ function addCareLabelEntry(i,sel){
   /* 11-23c 예전엔 labelName(=하나라벨 부자재 규격 「가로30 무광양면공단」)을 브랜드 라벨명으로 덮었다
         → 발주서 규격이 「무광양면 가로30」으로 나가고 단가장에서 못 찾았다. 이제 안 덮고, 짝만 기억한다.
         작지 사진은 tpSelectedLabelImg 가 labelNames 를 먼저 본다. */
+  try{ _careSyncSpec(i); }catch(e){}   /* 12-15c */
   try{ _pbLabelPairSet(formTrims[i]); }catch(e){}
   if(sel)sel.value='';
   /* ⚠️ 예전엔 renderTrims() 를 불렀는데 **그런 함수가 없다** → 고르는 순간 오류가 나서
@@ -37278,6 +37313,7 @@ function removeCareLabelEntry(i,idx){
   colTR(); if(!formTrims[i])return;
   var arr=Array.isArray(formTrims[i].labelNames)?formTrims[i].labelNames.slice():[];
   arr.splice(idx,1); formTrims[i].labelNames=arr;
+  try{ _careSyncSpec(i); }catch(e){}   /* 12-15c */
   renderTrimRows();
   persistTrimEdit(i);
 }
