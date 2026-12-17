@@ -111,7 +111,7 @@ function _sprRow(r){
   var H='<tr class="it"><td class="ph"><button type="button" class="pic'+(main?'':' e')+'"'+_sprA(main?'view':'pic',id,main?(' data-k="'+esc(main.k)+'"'):'')+' data-drop="pic">'+(main?'<img src="'+esc(main.u)+'" alt="'+esc(r.nm)+'" loading="lazy">':'사진을 끌어다<br>놓거나 누르기')+'</button>'
     +(main&&!main.k?'<div class="mt">작지 도식화</div>':'')
     +'<div class="ths">'+pics.slice(1).map(function(p){return '<button type="button"'+_sprA('view',id,' data-k="'+esc(p.k)+'"')+'><img src="'+esc(p.v.u)+'" alt="" loading="lazy"></button>';}).join('')+(main?'<button type="button"'+_sprA('pic',id)+' data-drop="pic" aria-label="사진 추가">＋</button>':'')+'</div></td>';
-  H+='<td data-l="아이템 · 준비"><div class="nm">'+esc(r.nm)+(rn>1?'<span class="rd">'+rn+'차</span>':'')+'</div><div class="mt">'+esc([it.code,it.season].filter(Boolean).join(' · '))+'</div><div class="chk">';
+  H+='<td data-l="아이템 · 준비"><div class="nm">'+esc(r.nm)+(rn>1?'<span class="rd">'+rn+'차</span>':'')+'</div><div class="mt">'+esc([it.code,r.fcName].filter(Boolean).join(' · '))+'</div><div class="chk">';
   SPR_CK.forEach(function(p){ var k=p[0], on=c[k], l=p[1];
     if(k==='jak'||(k==='trim'&&(d.noTrim||!on)))H+='<button type="button" class="ck'+(on?' ok':'')+'"'+_sprA(k==='jak'?'jak':'notrim',id)+'>'+(on?'✓ ':'')+(k==='trim'?(d.noTrim?'부자재 없음':'부자재 (없으면 누르기)'):l)+'</button>';
     else H+='<span class="ck'+(on?' ok':'')+'">'+(on?'✓ ':'')+l+'</span>'; });
@@ -125,15 +125,33 @@ function _sprRow(r){
   H+='<td data-l="코멘트" data-id="'+esc(id)+'" data-drop="cm">'+_sprNotes(it,'cm','코멘트','등록')+'</td></tr>';
   return H;
 }
+/* 12-17j 묶음 = 라인시트와 같은 순서(요청 「공장별로 말고 라인시트처럼」): 시즌 → 메인 라인·베이비·콜라보 → 품목 → 품번 최신순.
+   구분은 라인시트 함수(lsLineOf·lsCatOf)를 그대로 쓴다 — 라인시트에서 바꾸면 여기도 바뀐다. 공장 이름은 줄 안에 표시. */
+function _sprSects(list){
+  var out=[], by={}; list.forEach(function(r){ var k=r.it.season||''; (by[k]=by[k]||[]).push(r); });
+  Object.keys(by).sort(function(a,b){ return (!a)-(!b)||seasonKey(b)-seasonKey(a)||a.localeCompare(b,'ko'); }).forEach(function(ss){
+    var S1=by[ss]; out.push({lv:'ss',t:ss||'시즌 미지정',n:S1.length});
+    var used=LS_LINES.filter(function(ln){ return S1.some(function(r){return lsLineOf(r.it)===ln;}); });
+    used.forEach(function(ln){
+      var L=S1.filter(function(r){return lsLineOf(r.it)===ln;});
+      if(!(used.length===1&&ln==='기본'))out.push({lv:'ln',t:ln==='기본'?'메인 라인':ln,n:L.length});
+      LS_CATS.forEach(function(c){
+        var C=L.filter(function(r){return lsCatOf(r.it)===c;}); if(!C.length)return;
+        out.push({lv:'ct1',t:c,n:C.length});
+        C.sort(function(a,b){ return itemCodeSortNum(b.it.code)-itemCodeSortNum(a.it.code)||a.nm.localeCompare(b.nm,'ko'); }).forEach(function(r){ out.push({r:r}); });
+      });
+    });
+  });
+  return out;
+}
 function _sprTable(list){
   var g={}, H='<div class="tw"><table class="main"><colgroup><col style="width:210px"><col style="width:168px"><col><col style="width:200px"><col style="width:225px"></colgroup><thead><tr><th>이미지</th><th>아이템 · 준비</th><th>원부자재 컬러표</th><th>수정사항</th><th>코멘트</th></tr></thead><tbody>';
-  list.forEach(function(r){ var k=r.fcName||'공장 미지정'; (g[k]=g[k]||[]).push(r); });
-  Object.keys(g).sort(function(a,b){ return (a==='공장 미지정')-(b==='공장 미지정')||a.localeCompare(b,'ko'); }).forEach(function(k){ H+='<tr class="cat"><td colspan="5">'+esc(k)+' <span class="cnt">'+g[k].length+'건</span></td></tr>'+g[k].sort(function(a,b){return a.nm.localeCompare(b.nm,'ko');}).map(_sprRow).join(''); });
+  _sprSects(list).forEach(function(x){ H+=x.r?_sprRow(x.r):'<tr class="cat '+x.lv+'"><td colspan="5">'+esc(x.t)+' <span class="cnt">'+x.n+'건</span></td></tr>'; });
   return H+'</tbody></table></div>';
 }
 function _sprGrid(list){
   var a=list.filter(function(r){return _sprMats(r.it).length;}); if(!a.length)return '<div class="empty">원부자재가 들어간 아이템이 아직 없습니다.</div>';
-  return '<div class="grid">'+a.map(function(r){ return '<div class="gc"><div class="gh"><span class="nm">'+esc(r.nm)+'</span> <span class="mt">'+esc([r.it.code,r.fcName].filter(Boolean).join(' · '))+'</span></div>'+_sprChart(r.it)+'</div>'; }).join('')+'</div>';
+  return '<div class="grid">'+_sprSects(a).map(function(x){ var r=x.r; if(!r)return '<div class="gs '+x.lv+'">'+esc(x.t)+' <span class="cnt">'+x.n+'건</span></div>'; return '<div class="gc"><div class="gh"><span class="nm">'+esc(r.nm)+'</span> <span class="mt">'+esc([r.it.code,r.fcName].filter(Boolean).join(' · '))+'</span></div>'+_sprChart(r.it)+'</div>'; }).join('')+'</div>';
 }
 var SPR_FLT=[['','준비 중',function(){return true;}],
   ['blank','원부자재·색 미정',function(r){var c=_sprChecks(r.it,r);return !(c.col&&c.fab&&c.swc);}],
