@@ -7,9 +7,9 @@
        mp|자재id 원부자재 사진 · sw|자재id|컬러 스와치 사진 · cand|자재id {k,m,at} 후보 자재(통째) · noTrim · jak(회차) · off(뺀 시각)
    ⚠️ 후보는 it.fabrics/trims 에 «넣지 않는다» — 넣으면 원가·발주 계산에 들어간다. 「정함」으로 바꿀 때 옮긴다.
    ⚠️ 컬러 연결(colorLinks)을 처음 만들 때는 반드시 «모든 컬러»에 만든다 — 일부만 있으면 calcSups 가 나머지 컬러를 발주에서 뺀다. */
-var _spr={view:'list',flt:'',season:'',q:'',showIn:false,showOff:false,loaded:false};
-function _sprLoad(){ if(_spr.loaded)return; _spr.loaded=true; try{ var v=lsGet('fpm_sprep'); if(v&&typeof v==='object'){ _spr.view=v.view==='grid'?'grid':'list'; _spr.season=v.season||''; } }catch(e){} }
-function _sprSaveUI(){ try{ lsSet('fpm_sprep',{view:_spr.view,season:_spr.season}); }catch(e){} }
+var _spr={view:'list',flt:'',brand:'',season:'',q:'',showIn:false,showOff:false,loaded:false};
+function _sprLoad(){ if(_spr.loaded)return; _spr.loaded=true; try{ var v=lsGet('fpm_sprep'); if(v&&typeof v==='object'){ _spr.view=v.view==='grid'?'grid':'list'; _spr.season=v.season||''; _spr.brand=v.brand||''; } }catch(e){} }
+function _sprSaveUI(){ try{ lsSet('fpm_sprep',{view:_spr.view,season:_spr.season,brand:_spr.brand}); }catch(e){} }
 
 /* ---- 자료 ---- */
 function _sprD(it){ return (it&&it.prepData&&typeof it.prepData==='object')?it.prepData:{}; }
@@ -163,20 +163,23 @@ function renderSamplePrep(){
   var keep={}, act=document.activeElement, fid=(act&&el.contains(act)&&act.id)||'', sel=fid&&act.selectionStart, sx=[];
   [].forEach.call(el.querySelectorAll('.in input'),function(i){ if(i.value)keep[i.id]=i.value; });
   [].forEach.call(el.querySelectorAll('.tw'),function(t){ sx.push(t.scrollLeft); });
-  var all=_sprRows(), seasons={}; all.forEach(function(r){ if(r.it.season)seasons[r.it.season]=1; });
-  if(_spr.season&&!seasons[_spr.season])_spr.season='';
+  /* 12-17k 브랜드·시즌 버튼(요청 「라인시트처럼 눌러서」) — 이 표에 아이템이 있는 것만 나온다. 고른 값은 이 기기에 기억 */
+  var all=_sprRows(), brands={}, seasons={}; all.forEach(function(r){ brands[r.bid||'_']=1; seasons[r.it.season||'_']=1; });
+  var bs=brands[_spr.brand]?_spr.brand:'', ss=seasons[_spr.season]?_spr.season:'';
   var q=String(_spr.q||'').toLowerCase().replace(/\s+/g,'');
-  var hit=all.filter(function(r){ return (!_spr.season||r.it.season===_spr.season)&&(!q||(r.nm+(r.it.code||'')).toLowerCase().replace(/\s+/g,'').indexOf(q)>=0); });
+  var hit=all.filter(function(r){ return (!bs||(r.bid||'_')===bs)&&(!ss||(r.it.season||'_')===ss)&&(!q||(r.nm+(r.it.code||'')).toLowerCase().replace(/\s+/g,'').indexOf(q)>=0); });
   var offs=hit.filter(function(r){return _sprD(r.it).off&&!_sprIn(r);}), inn=hit.filter(_sprIn), live=hit.filter(function(r){return !_sprIn(r)&&!_sprD(r.it).off;});
   var f=SPR_FLT.find(function(x){return x[0]===_spr.flt;})||SPR_FLT[0], view=live.filter(f[2]), draw=(_spr.view==='grid')?_sprGrid:_sprTable;
   var B=function(v,l){ return '<button type="button" class="btn'+(_spr.view===v?' on':'')+'" data-spr="vw" data-v="'+v+'">'+l+'</button>'; };
+  var C=function(a,sel,v,l){ return '<button type="button" class="chip'+(sel===v?' on':'')+'" aria-pressed="'+(sel===v)+'" data-spr="'+a+'" data-v="'+esc(v)+'">'+esc(l)+'</button>'; };
+  var chips='<div class="chips">'+C('fb',bs,'','전체 브랜드')+Object.keys(brands).sort(function(a,b){ return _ssKeyOrd(a,true)-_ssKeyOrd(b,true); }).map(function(k){ return C('fb',bs,k,k==='_'?'브랜드 미지정':getBrandName(k)); }).join('')
+    +'<i></i>'+C('fs',ss,'','전체 시즌')+sortSeasonsDesc(Object.keys(seasons)).map(function(k){ return C('fs',ss,k,k==='_'?'시즌 미지정':k); }).join('')+'</div>';
   var H='<div class="top"><h2>샘플 준비표</h2><span class="mt">샘플 단계 아이템이 자동으로 올라옵니다 · 샘플 투입하면 아래로 내려갑니다</span></div>'
-    +'<div class="card bar">'+B('list','준비표')+B('grid','컬러표 모아보기')+'<span class="sp"></span><select id="spr-season" aria-label="시즌"><option value="">전체 시즌</option>'
-    +Object.keys(seasons).sort(function(a,b){return seasonKey(b)-seasonKey(a)||a.localeCompare(b,'ko');}).map(function(s){return '<option'+(s===_spr.season?' selected':'')+'>'+esc(s)+'</option>';}).join('')+'</select><input type="text" id="spr-q" value="'+esc(_spr.q)+'" placeholder="아이템명·품번 검색"></div>'
+    +chips+'<div class="card bar">'+B('list','준비표')+B('grid','컬러표 모아보기')+'<span class="sp"></span><input type="text" id="spr-q" value="'+esc(_spr.q)+'" placeholder="아이템명·품번 검색"></div>'
     +'<div class="stats">'+SPR_FLT.map(function(x){ return '<button type="button" class="st'+(x[0]==='blank'?' warn':'')+(x[0]===_spr.flt?' on':'')+'" data-spr="flt" data-v="'+x[0]+'"><b>'+live.filter(x[2]).length+'</b>'+x[1]+'</button>'; }).join('')+'</div>';
   var g={}; view.forEach(function(r){ var k=r.bid||'_'; (g[k]=g[k]||[]).push(r); });
   Object.keys(g).sort(function(a,b){ return _ssKeyOrd(a,true)-_ssKeyOrd(b,true); }).forEach(function(k){ H+='<div class="card"><div class="bhd"><b>'+esc(k==='_'?'브랜드 미지정':getBrandName(k))+'</b><span class="cnt">'+g[k].length+'건</span></div>'+draw(g[k])+'</div>'; });
-  if(!view.length)H+='<div class="card empty">'+(live.length?'여기에 해당하는 아이템이 없습니다.':'준비 중인 샘플이 없습니다. 아이템을 새로 만들면 여기에 올라옵니다.')+'</div>';
+  if(!view.length)H+='<div class="card empty">'+(all.length?'여기에 해당하는 아이템이 없습니다.':'준비 중인 샘플이 없습니다. 아이템을 새로 만들면 여기에 올라옵니다.')+'</div>';
   if(inn.length)H+='<div class="card"><div class="bhd"><b>샘플 투입됨</b><span class="cnt">'+inn.length+'건 · 컬러표와 메모는 그대로 남습니다</span><span class="sp"></span><button type="button" class="btn" data-spr="tin">'+(_spr.showIn?'접기':'펼치기')+'</button></div>'+(_spr.showIn?draw(inn):'')+'</div>';
   if(offs.length)H+='<div class="card"><div class="bhd"><b>뺀 것</b><span class="cnt">'+offs.length+'건 · 준비표에서만 뺐습니다</span><span class="sp"></span><button type="button" class="btn" data-spr="toff">'+(_spr.showOff?'접기':'펼치기')+'</button></div>'
     +(_spr.showOff?offs.map(function(r){return '<div class="ofr"><span class="nm">'+esc(r.nm)+'</span><button type="button" class="btn"'+_sprA('on',r.it.id)+'>되돌리기</button></div>';}).join(''):'')+'</div>';
@@ -288,6 +291,7 @@ function _sprRowOf(id){ return _sprRows().find(function(r){return r.it.id===id;}
 function _sprClick(e){
   var b=e.target.closest&&e.target.closest('#sprep-body [data-spr]'); if(!b)return; var d=b.dataset, a=d.spr, it=S.items[d.id], r, x, u;
   if(a==='vw'){ _spr.view=d.v; _sprSaveUI(); renderSamplePrep(); return; }
+  if(a==='fb'||a==='fs'){ _spr[a==='fb'?'brand':'season']=d.v; _sprSaveUI(); renderSamplePrep(); return; }
   if(a==='flt'){ _spr.flt=d.v; renderSamplePrep(); return; }
   if(a==='tin'||a==='toff'){ var k=a==='tin'?'showIn':'showOff'; _spr[k]=!_spr[k]; renderSamplePrep(); return; }
   if(!it)return;
@@ -320,7 +324,7 @@ function _sprBind(){
   var on=function(){ return typeof activeTab!=='undefined'&&activeTab==='sprep'; }, body=function(){ return document.getElementById('sprep-body'); };
   var mark=function(n){ [].forEach.call(document.querySelectorAll('#sprep-body .drag'),function(z){ if(z!==n)z.classList.remove('drag'); }); if(n)n.classList.add('drag'); };
   body().addEventListener('click',_sprClick);
-  body().addEventListener('change',function(e){ var d=e.target.dataset||{}; if(e.target.id==='spr-season'){ _spr.season=e.target.value; _sprSaveUI(); renderSamplePrep(); } else if(d.fix){ var it=S.items[d.id], v=_sprD(it)[d.fix]; if(v){ _sprSet(it,d.fix,Object.assign({},v,{d:e.target.checked})); _sprDone(); } } });
+  body().addEventListener('change',function(e){ var d=e.target.dataset||{}; if(d.fix){ var it=S.items[d.id], v=_sprD(it)[d.fix]; if(v){ _sprSet(it,d.fix,Object.assign({},v,{d:e.target.checked})); _sprDone(); } } });
   body().addEventListener('input',function(e){ if(e.target.id==='spr-q'){ _spr.q=e.target.value; clearTimeout(_spr.qt); _spr.qt=setTimeout(function f(){ if(_spr.ime){ _spr.qt=setTimeout(f,200); return; } renderSamplePrep(); },250); } });
   body().addEventListener('compositionstart',function(){_spr.ime=true;}); body().addEventListener('compositionend',function(){_spr.ime=false;});
   body().addEventListener('keydown',function(e){ var d=e.target.dataset||{}; if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&d.add){ e.preventDefault(); var i=S.items[d.id], fid=e.target.id; if(i){ _sprAdd(i,d.add); var n=document.getElementById(fid); if(n)n.focus({preventScroll:true}); } } });
