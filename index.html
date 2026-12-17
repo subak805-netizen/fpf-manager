@@ -5184,7 +5184,7 @@ window._abkCache=window._abkCache||[]; window._hbkCache=window._hbkCache||[]; wi
    ⚠️ 배포할 때마다 APP_BUILD를 올릴 것. 안 올리면 '최신 아님' 알림이 안 뜬다.
    ⚠️ 서버 버전은 APP_BUILD 앞의 BUILD 주석표시로 찾는다 — 그 표시를 지우지 말 것.
       (주석 안에 그 표시를 그대로 쓰면 주석이 거기서 닫혀 문법이 깨진다 — 실제로 한 번 겪음) */
-var APP_BUILD=/*BUILD*/'2026-12-17b';
+var APP_BUILD=/*BUILD*/'2026-12-17c';
 function _verFmt(ts){
   if(!ts)return '기록 없음';
   var d=new Date(ts); if(isNaN(d))return String(ts);
@@ -7053,6 +7053,27 @@ function lsGuessCat(nm){
   if(has(['티','탑','셔츠','블라우스','니트','후드','맨투맨','나시','수트','스웨트','폴로','터틀','홀터']))return '상의';
   return '기타';
 }
+/* 12-17c 라인시트 구분 (요청 「베이비도 따로, 콜라보도 따로」) — it.lsLine 에 저장(카드 아래 고르기). 안 골랐으면 추정:
+   이름에 콜라보 → 콜라보 · 이름에 베이비 또는 사이즈가 0·1 뿐 → 베이비 · 나머지 기본 */
+var LS_LINES=['기본','베이비','콜라보'];
+function lsLineOf(it){
+  if(it&&LS_LINES.indexOf(it.lsLine)>=0)return it.lsLine;
+  var nm=String((it&&it.name)||'');
+  if(/콜라보|collab/i.test(nm))return '콜라보';
+  if(/베이비|baby/i.test(nm))return '베이비';
+  var sz=((it&&it.sizes)||[]).map(function(x){return String(x).trim();}).filter(Boolean);
+  if(sz.length&&sz.every(function(x){return x==='0'||x==='1';}))return '베이비';
+  return '기본';
+}
+function lsSetLine(itemId,val){ var it=S.items[itemId]; if(!it)return; it.lsLine=val; saveData(); renderLinesheet(); }
+/* 12-17c 메인 작지 도식화가 없으면 샘플 작지 도식화(마지막 회차부터) — {src,smp} */
+function lsSketchOf(it){
+  var d=(it&&it.techpack)||{}, im=d.images||{};
+  var m=im.sewSketch||im.cutSketch||''; if(m)return {src:m,smp:''};
+  var rs=Array.isArray(d.spatRounds)?d.spatRounds:(d.spat?['spat']:[]);
+  for(var i=rs.length-1;i>=0;i--){ var v=im[(rs[i]||'spat')+'Sketch']; if(v)return {src:v,smp:(i+1)+'차'}; }
+  return {src:'',smp:''};
+}
 function lsCatOf(it){ return (it&&it.category&&LS_CATS.indexOf(it.category)>=0)?it.category:lsGuessCat(it&&it.name); }
 function lsSetCat(itemId,val){ var it=S.items[itemId]; if(!it)return; it.category=val; saveData(); renderLinesheet(); }
 function lsItemCost(it){ // 원가계산서 요약 탭과 동일 공식 (양산 1000장 분산 → 1장당)
@@ -7077,6 +7098,9 @@ function _lsEnsureStyle(){
     +'#ls-sheet .ls-brand{font-size:24px;font-weight:900;letter-spacing:2px}'
     +'#ls-sheet .ls-sub{font-size:12px;font-weight:700;letter-spacing:2px;color:#444}'
     +'#ls-sheet .ls-season{text-align:center;font-size:13px;font-weight:800;letter-spacing:2px;border-bottom:1.5px solid #1a1a1a;padding:12px 0 8px;margin-bottom:12px}'
+    +'#ls-sheet .ls-line{font-size:12px;font-weight:900;letter-spacing:1.5px;background:#1a1a1a;color:#fffdf8;padding:5px 10px;margin:18px 0 4px}'
+    +'#ls-sheet .ls-img{position:relative}'
+    +'#ls-sheet .ls-smp{position:absolute;left:4px;top:4px;font-size:9px;font-weight:700;color:#8a6d1f;background:#fdf6dc;border:1px solid #e6d6a0;padding:1px 5px}'
     +'#ls-sheet .ls-cat{font-size:11px;font-weight:800;letter-spacing:1px;color:#555;margin:10px 0 6px;padding-left:8px;border-left:3px solid #1a1a1a}'
     +'#ls-sheet .ls-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0;border-left:1px solid #ddd6c4}'
     +'#ls-sheet .ls-card{border-right:1px solid #ddd6c4;border-bottom:1px solid #ddd6c4;padding:13px 11px 15px;text-align:center}'
@@ -7182,13 +7206,17 @@ function renderLinesheet(){
     var inSeason=list.filter(function(it){return ss==='(시즌 미지정)'?!it.season:(it.season===ss);});
     if(!inSeason.length)return;
     h+='<div class="ls-season">'+esc(ss)+' — '+inSeason.length+' STYLES</div>';
+    var _lnUsed=LS_LINES.filter(function(ln){ return inSeason.some(function(it){return lsLineOf(it)===ln;}); });
+    _lnUsed.forEach(function(ln){
+    var inLine=inSeason.filter(function(it){return lsLineOf(it)===ln;});
+    if(!(_lnUsed.length===1&&ln==='기본'))h+='<div class="ls-line">'+esc(ln==='기본'?'메인 라인':ln)+' — '+inLine.length+' STYLES</div>';
     LS_CATS.forEach(function(cat){
-      var inCat=inSeason.filter(function(it){return lsCatOf(it)===cat;}).sort(function(a,b){return codeNum(b)-codeNum(a);});
+      var inCat=inLine.filter(function(it){return lsCatOf(it)===cat;}).sort(function(a,b){return codeNum(b)-codeNum(a);});
       if(!inCat.length)return;
       h+='<div class="ls-cat">'+cat+' ('+inCat.length+')</div><div class="ls-grid">';
       inCat.forEach(function(it){
         var imgs=(it.techpack&&it.techpack.images)||{};
-        var sk=imgs.sewSketch||imgs.cutSketch||'';
+        var _sko=lsSketchOf(it), sk=_sko.src;
         var colors=(it.colors||[]).filter(Boolean);
         var sizes=(it.sizes||[]).filter(Boolean);
         var fab=(it.fabrics||[])[0];
@@ -7197,7 +7225,7 @@ function renderLinesheet(){
         var sale=Math.round(cost*mg/100)*100;
         h+='<div class="ls-card">'
           +'<div class="ls-nm">'+esc(it.name)+'</div><div class="ls-cd">'+esc(it.code||'')+'</div>'
-          +'<div class="ls-img">'+(sk?('<img src="'+esc(sk)+'">'):'<div class="ls-noimg">도식화 없음<br>(작지에 넣으면 자동 표시)</div>')+'</div>'
+          +'<div class="ls-img">'+(sk?('<img src="'+esc(sk)+'">'+(_sko.smp?'<span class="ls-smp">샘플 작지 '+esc(_sko.smp)+'</span>':'')):'<div class="ls-noimg">도식화 없음<br>(작지에 넣으면 자동 표시)</div>')+'</div>'
           +(colors.length?('<div class="ls-sw">'+colors.map(function(c){
             var slot='sw_'+(''+c).replace(/[^0-9a-zA-Z가-힣]/g,'_');
             var su=imgs[slot]||''; // 작지 스와치 사진 있으면 실물로, 없으면 근사색
@@ -7210,10 +7238,12 @@ function renderLinesheet(){
           +(showCost&&cost>0?('<b>원가:</b> <span class="ls-cost">'+num(cost)+'원</span> · <b>판매가:</b> '+num(sale)+'원'):'')
           +'</div>'
           +(showLab?_lsLabRowHTML(it,labSel):'')
-          +'<div><select class="ls-edit" onchange="lsSetCat(\''+it.id+'\',this.value)" title="품목 구분 (이미지 저장 땐 숨겨져요)">'+LS_CATS.map(function(c){return '<option'+(lsCatOf(it)===c?' selected':'')+'>'+c+'</option>';}).join('')+'</select></div>'
+          +'<div><select class="ls-edit" onchange="lsSetCat(\''+it.id+'\',this.value)" title="품목 구분 (이미지 저장 땐 숨겨져요)">'+LS_CATS.map(function(c){return '<option'+(lsCatOf(it)===c?' selected':'')+'>'+c+'</option>';}).join('')+'</select>'
+            +' <select class="ls-edit" onchange="lsSetLine(\''+it.id+'\',this.value)" title="메인 라인·베이비·콜라보 구분 (이미지 저장 땐 숨겨져요)">'+LS_LINES.map(function(c){return '<option value="'+c+'"'+(lsLineOf(it)===c?' selected':'')+'>'+(c==='기본'?'메인 라인':c)+'</option>';}).join('')+'</select></div>'
           +'</div>';
       });
       h+='</div>';
+    });
     });
   });
   h+='</div>';
