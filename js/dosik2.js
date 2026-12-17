@@ -63,7 +63,7 @@ function clean(r){
   var d=r.doc;
   return {id:r.id,itemId:r.itemId||'',name:r.name||'',code:r.code||'',updated:r.updated||Date.now(),ver:r.ver||0,del:r.del||0,orient:r.orient||(d&&d.orient)||'land',
     base:{url:(r.base&&r.base.url)||'',w:r.base.w,h:r.base.h},
-    doc:d?{asp:d.asp,fs:d.fs,orient:d.orient||'land',ar:d.ar||undefined,
+    doc:d?{asp:d.asp,fs:d.fs,orient:d.orient||'land',ar:d.ar||undefined,gs:(d.gs&&d.gs!==1)?d.gs:undefined,
       callouts:d.callouts.map(function(c){ var o={id:c.id,kind:c.kind||'etc',text:c.text,value:c.value||'',an:c.an}; if(c.moved){o.moved=true;o.x=c.x;o.y=c.y;} if(c.free)o.free=true; return o; }),
       marks:d.marks.map(function(m){ var o={type:m.type}; if(m.rn)o.rn=m.rn; if(m.pn)o.pn=m.pn; if(m.sn!=null)o.sn=m.sn; if(m.dir!=null)o.dir=m.dir; return o; }),
       notes:(d.notes||[]).map(function(n){return {text:n.text};})}:null,
@@ -109,8 +109,9 @@ function mergeRemote(loc,rem){
   if(!mine(L.base,S&&S.base)){ var same=(loc.base&&loc.base.url)===rem.base.url; loc.base={url:rem.base.url||'',w:rem.base.w,h:rem.base.h,data:same?((loc.base&&loc.base.data)||''):((rem.base&&rem.base.data)||'')}; }
   var Ld=L.doc||{}, Rd=R.doc||{}, Sd=(S&&S.doc)||{};
   if(loc.doc&&rem.doc){
-    ['asp','fs','orient','ar','marks','notes'].forEach(function(k){ if(!mine(Ld[k],Sd[k]))loc.doc[k]=JSON.parse(JSON.stringify(rem.doc[k]===undefined?null:rem.doc[k]))||(k==='marks'||k==='notes'?[]:undefined); });
+    ['asp','fs','orient','ar','gs','marks','notes'].forEach(function(k){ if(!mine(Ld[k],Sd[k]))loc.doc[k]=JSON.parse(JSON.stringify(rem.doc[k]===undefined?null:rem.doc[k]))||(k==='marks'||k==='notes'?[]:undefined); });
     if(loc.doc.ar===undefined||loc.doc.ar===null)delete loc.doc.ar;
+    if(!loc.doc.gs||loc.doc.gs===1)delete loc.doc.gs;
     var Sc={},Lc={},Rc={},live={};
     (Sd.callouts||[]).forEach(function(c){Sc[c.id]=c;}); (Ld.callouts||[]).forEach(function(c){Lc[c.id]=c;}); (Rd.callouts||[]).forEach(function(c){Rc[c.id]=c;});
     loc.doc.callouts.forEach(function(c){ live[c.id]=c; });
@@ -257,6 +258,10 @@ function normalizeRec(r){
   if(r.doc){ r.doc.fs=r.doc.fs||DEF_FS; r.doc.callouts.forEach(function(c){ if(c.value==null)c.value=''; }); }
   return r;
 }
+/* 12-17 사용자 「그림도 도식화탭에서 내가 줄일수있게」: 옷 그림(밑그림)만 줄이는 비율 0.5~1 · 화살표 끝은 따라가고 글 상자·확대 부품은 제자리 */
+function gsOf(r){ var v=r&&r.doc&&+r.doc.gs; return v>=0.5&&v<1?v:1; }
+function pgeo(r){ return r&&r.doc&&r.doc.ar?{x:0,y:0,w:PAGE_W,h:PAGE_H}:geo(r); }
+function toNP(r,p){ var g=pgeo(r); return [(p.x-g.x)/g.w,(p.y-g.y)/g.h]; }
 function geo(r){
   pageOf(r);
   if(r.doc&&r.doc.geo)return r.doc.geo;
@@ -311,6 +316,7 @@ function layout(r){
   cs.forEach(function(c){ c.ls=[].concat.apply([],lines(c).map(function(t){return wrapLine(t,fs,MAXW);})); c.w=Math.max.apply(null,[fs*2].concat(c.ls.map(function(t){return measure(t,fs);}))); c.h=c.ls.length*lh; });
   var M=90, minBand=lh*3+110, gw=PAGE_W-2*M, gh=gw*d.asp, maxGh=PAGE_H-2*minBand-60;
   if(gh>maxGh){ gh=maxGh; gw=gh/d.asp; }
+  gw*=gsOf(r); gh*=gsOf(r);   /* 12-17 그림 크기 */
   var xmin=60,xmax=PAGE_W-60, free=cs.filter(function(c){return !c.moved;}), g, plan, pad=30, nfN=Math.max(60,fs*1.5), nN=(d.notes||[]).length, padTop=nN?50+nN*(nfN*1.5+20)+10:pad;
   function rowsFor(all){   /* 한 줄에 다 들어가면 한 줄. 아니면 2줄(→3줄)로 나누는 모든 경우 중 지시선을 전부 수직으로 세울 수 있는 것(10-20, annotate.py 와 같은 순서·규칙) */
     if(placeBand(all,xmin,xmax,GAP))return {mode:'one',rows:[all]};
@@ -387,10 +393,10 @@ function arLeadEnd(c,lh){ var x0=c.x,x1=c.x+c.w,y0=c.y,y1=c.y+c.h;
 function segCross(p,q){ var d=(p[2]-p[0])*(q[3]-q[1])-(p[3]-p[1])*(q[2]-q[0]); if(Math.abs(d)<1e-9)return false;
   var t=((q[0]-p[0])*(q[3]-q[1])-(q[1]-p[1])*(q[2]-q[0]))/d, u=((q[0]-p[0])*(p[3]-p[1])-(q[1]-p[1])*(p[2]-p[0]))/d; return t>0.01&&t<0.99&&u>0.01&&u<0.99; }
 function layoutAr(r){
-  var d=r.doc, fs=d.fs, lh=Math.round(fs*1.3), GAP=34, g=d.geo={x:0,y:0,w:PAGE_W,h:PAGE_H}, R={};
+  var d=r.doc, fs=d.fs, lh=Math.round(fs*1.3), GAP=34, _s=gsOf(r), g=d.geo={x:PAGE_W*(1-_s)/2,y:PAGE_H*(1-_s)/2,w:PAGE_W*_s,h:PAGE_H*_s}, R={};   /* 12-17 그림 크기 _s */
   if(d.ar.mode==='free'){   /* 10-20 빈 곳 배치(넓은 상의): 상자 자리는 고정, 새 화살표만 가리키는 곳 오른쪽에 */
-    d.marks.forEach(function(m){ if(m.rn)m.r2=[m.rn[0]*PAGE_W,m.rn[1]*PAGE_H,m.rn[2]*PAGE_W,m.rn[3]*PAGE_H]; if(m.pn)m.p2=[m.pn[0]*PAGE_W,m.pn[1]*PAGE_H]; if(m.sn!=null)m.s2=m.sn*PAGE_W; });
-    d.callouts.forEach(function(c){ c.ax=c.an[0]*PAGE_W; c.ay=c.an[1]*PAGE_H; c.band='F';
+    d.marks.forEach(function(m){ if(m.rn)m.r2=[g.x+m.rn[0]*g.w,g.y+m.rn[1]*g.h,m.rn[2]*g.w,m.rn[3]*g.h]; if(m.pn)m.p2=[g.x+m.pn[0]*g.w,g.y+m.pn[1]*g.h]; if(m.sn!=null)m.s2=m.sn*g.w; });
+    d.callouts.forEach(function(c){ c.ax=g.x+c.an[0]*g.w; c.ay=g.y+c.an[1]*g.h; c.band='F';
       c.ls=[].concat.apply([],lines(c).map(function(t){return wrapLine(t,fs,fs*30,true);})); c.w=Math.max.apply(null,[fs*2].concat(c.ls.map(function(t){return measure(t,fs);}))); c.h=c.ls.length*lh;
       if(!c.moved){ c.x=Math.min(Math.max(c.ax+80,30),PAGE_W-c.w-30); c.y=Math.min(Math.max(c.ay-lh/2,30),PAGE_H-c.h-30); }
       var e=arLeadEnd(c,lh); c.sx=e[0]; c.sy=e[1]; });
@@ -400,7 +406,7 @@ function layoutAr(r){
   var keys=Object.keys(R); if(!keys.length)return;
   var meas=function(c){ var rg=R[c.band], maxw=Math.max(fs*4,Math.min(fs*12.5,rg.x1-rg.x0));
     c.ls=[].concat.apply([],lines(c).map(function(t){return wrapLine(t,fs,maxw,true);})); c.w=Math.max.apply(null,[fs*2].concat(c.ls.map(function(t){return measure(t,fs);}))); c.h=c.ls.length*lh; };
-  d.callouts.forEach(function(c){ c.ax=c.an[0]*PAGE_W; c.ay=c.an[1]*PAGE_H; c.band=arRegionFor(d,c); if(!R[c.band])c.band=keys[0]; meas(c); });
+  d.callouts.forEach(function(c){ c.ax=g.x+c.an[0]*g.w; c.ay=g.y+c.an[1]*g.h; c.band=arRegionFor(d,c); if(!R[c.band])c.band=keys[0]; meas(c); });
   var free=d.callouts.filter(function(c){return !c.moved;});
   var hsum=function(k){ var a=free.filter(function(c){return c.band===k;}); return a.reduce(function(s,c){return s+c.h;},0)+GAP*Math.max(0,a.length-1); };
   var pairs=d.ar.mode==='diag'?[['A','B'],['B','C']]:[['Lf','Rf'],['Lb','Rb']];   /* 한쪽 빈자리가 넘치면 짝 빈자리로 (annotate_ar.py 와 같음) */
@@ -425,7 +431,7 @@ function arrowhead(x,y,fx,fy,s){   /* 10-20 사용자 지정: 열린 V자 촉(�
 function foldArrow(p,s,dir){ var x=p[0],y=p[1],x0=dir>0?x-s:x+s,x1=dir>0?x+s:x-s,tip=[x1+dir*s*0.05,y+s*0.45],a=Math.atan2(tip[1]-y,tip[0]-x1),hs=Math.max(s*0.5,11);
   var l=[tip[0]-hs*Math.cos(a-0.5),tip[1]-hs*Math.sin(a-0.5)],rr=[tip[0]-hs*Math.cos(a+0.5),tip[1]-hs*Math.sin(a+0.5)];
   return '<path d="M'+x0+','+y+' Q'+x+','+(y-s*0.55)+' '+x1+','+y+' L'+tip[0]+','+tip[1]+'" fill="none" stroke="#e8402c" stroke-width="3.6" stroke-linecap="round"/><path d="M'+tip[0]+','+tip[1]+' L'+l[0]+','+l[1]+' L'+rr[0]+','+rr[1]+' Z" fill="#e8402c"/>'; }
-function partSVG(r,p,ui,opt2){ var g=geo(r),x=g.x+p.pn[0]*g.w,y=g.y+p.pn[1]*g.h, def=p.k==='custom'?null:allParts().find(function(z){return z.k===p.k;}), on=ui&&st.selPart===p.id;
+function partSVG(r,p,ui,opt2){ var g=pgeo(r),x=g.x+p.pn[0]*g.w,y=g.y+p.pn[1]*g.h, def=p.k==='custom'?null:allParts().find(function(z){return z.k===p.k;}), on=ui&&st.selPart===p.id;
   var src=(opt2&&opt2[p.src])||p.src, inner=def?def.svg:'<image href="'+esc(src)+'" x="-40" y="-40" width="80" height="80" preserveAspectRatio="xMidYMid meet"/>', hw=(def?def.w:80)/2+8, hh=(def?def.h:80)/2+8;
   return '<g class="pt" data-pid="'+p.id+'" transform="translate('+x.toFixed(1)+','+y.toFixed(1)+')'+(p.r?' rotate('+p.r+')':'')+' scale('+p.s+')">'+(on?'<rect x="'+(-hw)+'" y="'+(-hh)+'" width="'+(hw*2)+'" height="'+(hh*2)+'" fill="none" stroke="#e0a800" stroke-width="3" stroke-dasharray="8 6"/>':'')+inner+'</g>'; }
 function sheetSVG(r,opt){   /* opt.ui=화면(선택·옮기기 표시) / opt.noBase=내보내기용(밑그림은 캔버스에 따로 그림) */
@@ -515,6 +521,7 @@ function shell(){
    +   '<button class="dk2-btn sm" id="dk2-add" type="button" aria-pressed="false">＋ 화살표</button><button class="dk2-btn sm" id="dk2-addtext" type="button" aria-pressed="false">＋ 글</button><button class="dk2-btn sm" id="dk2-move" type="button" aria-pressed="false">상자 옮기기</button>'
    +   '<button class="dk2-btn sm dk2-phone" id="dk2-parts" type="button">부품</button><span class="dk2-sep" aria-hidden="true"></span>'
    +   '<span class="dk2-fs" role="group" aria-label="글씨 크기"><button class="dk2-btn sm" id="dk2-fs-down" type="button">글씨 −</button><b id="dk2-fs-val">20pt</b><button class="dk2-btn sm" id="dk2-fs-up" type="button">글씨 +</button></span>'
+   +   '<span class="dk2-fs" role="group" aria-label="그림 크기"><button class="dk2-btn sm" id="dk2-gs-down" type="button" title="옷 그림만 5% 작게 (글 상자·확대 부품은 제자리)">그림 −</button><b id="dk2-gs-val">100%</b><button class="dk2-btn sm" id="dk2-gs-up" type="button" title="옷 그림 5% 크게 (100%까지)">그림 +</button></span>'
    +   '<div class="dk2-grow"></div><button class="dk2-btn sm" id="dk2-zoom" type="button" aria-pressed="false">크게 보기</button></div>'
    +  '<div class="dk2-embtool" id="dk2-embtool"><span>보기용 그림이에요. 자수 집에는 <b>실제 크기 PDF</b>를 보내고, 인쇄는 100%(맞춤 끄기)로 — 도안의 cm 막대를 자로 재서 확인</span><div class="dk2-grow"></div><button class="dk2-btn sm" id="dk2-ezoom" type="button" aria-pressed="false">크게 보기</button></div>'
    +  '<div class="dk2-paper" id="dk2-paper"><svg id="dk2-sheet" viewBox="0 0 '+PAGE_W+' '+PAGE_H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="도식화 종이"></svg><img id="dk2-embimg" class="dk2-embimg" alt="자수 도안"><div class="dk2-empty" id="dk2-empty" hidden></div></div><div class="dk2-pbar" id="dk2-pbar" role="group" aria-label="고른 부품" hidden><b id="dk2-pname"></b><button class="dk2-btn sm" data-pbar="-" type="button">작게</button><button class="dk2-btn sm" data-pbar="+" type="button">크게</button><button class="dk2-btn sm" data-pbar="l45" type="button">왼쪽 45°</button><button class="dk2-btn sm" data-pbar="r45" type="button">오른쪽 45°</button><button class="dk2-btn sm" data-pbar="l" type="button">왼쪽 90°</button><button class="dk2-btn sm" data-pbar="r" type="button">오른쪽 90°</button><button class="dk2-btn sm" data-pbar="del" type="button">빼기</button></div>'
@@ -663,12 +670,14 @@ function renderTitle(){
   else sub.innerHTML=esc(code)+' · '+(it?esc(brandName(it.brandId)||'브랜드 없음')+' · <button type="button" class="dk2-ilbtn" data-ilink aria-haspopup="dialog" title="연결된 아이템 바꾸기">'+esc(it.name||'이름 없음')+' ▾</button>'
     :'<button type="button" class="dk2-ilbtn need" data-ilink aria-haspopup="dialog">아이템 연결 ▾</button>')+' · '+esc(stat(r).t);   /* 12-03 사용자 「도식화에서 연결할 수 있게」 */
   var editable=!!(r&&r.kind!=='old');
-  ['dk2-add','dk2-addtext','dk2-move','dk2-parts','dk2-fs-down','dk2-fs-up','dk2-info'].forEach(function(id){ $(id).disabled=!editable&&id!=='dk2-info'; });
+  ['dk2-add','dk2-addtext','dk2-move','dk2-parts','dk2-fs-down','dk2-fs-up','dk2-gs-down','dk2-gs-up','dk2-info'].forEach(function(id){ $(id).disabled=!editable&&id!=='dk2-info'; });
   $('dk2-info').disabled=!r; $('dk2-export').disabled=!r; $('dk2-save').disabled=!editable;
   $('dk2-fs-down').disabled=$('dk2-fs-up').disabled=!(r&&r.doc);
+  var _gs=gsOf(r), _gsOk=editable&&r.kind!=='emb'; $('dk2-gs-down').disabled=!_gsOk||_gs<=0.5; $('dk2-gs-up').disabled=!_gsOk||_gs>=1;
   [['dk2-move',st.moving],['dk2-add',st.adding],['dk2-addtext',!!st.addingText],['dk2-zoom',st.zoom]].forEach(function(p){ $(p[0]).classList.toggle('on',p[1]); $(p[0]).setAttribute('aria-pressed',p[1]); });
   $('dk2-zoom').textContent=st.zoom?'한눈에 보기':'크게 보기';
   $('dk2-fs-val').textContent=r&&r.doc?Math.round(r.doc.fs/PX_PT)+'pt':'—';
+  $('dk2-gs-val').textContent=r&&r.kind!=='old'&&r.kind!=='emb'?Math.round(gsOf(r)*100)+'%':'—';
   $('dk2-hint').innerHTML=!r?'':st.placing?'<b>'+esc(placingName())+'</b> — 종이에서 놓을 곳을 누르세요. 부품을 다시 누르면 취소.'
     :st.addingText?'<b>＋ 글</b> — 글을 놓을 곳을 누르세요(화살표 없는 설명 글). 놓은 뒤 끌어서 옮길 수 있어요. 다시 누르면 취소.'
     :st.adding?'<b>＋ 화살표</b> — 옷에서 화살표가 가리킬 곳을 누르세요. 새 설명 상자가 생겨요. 다시 누르면 취소.'
@@ -958,6 +967,8 @@ function wire(){
   $('dk2-zoom').addEventListener('click',function(){ st.zoom=!st.zoom; renderTitle(); renderSheet(); });
   var setFs=function(dl){ var r=cur(); if(!r||!r.doc)return; r.doc.fs=Math.max(32,Math.min(104,r.doc.fs+dl)); touch(r); renderTitle(); renderSheet(); };
   $('dk2-fs-down').addEventListener('click',function(){ setFs(-4); }); $('dk2-fs-up').addEventListener('click',function(){ setFs(4); });
+  var setGs=function(dl){ var r=cur(); if(!r||r.kind==='old'||r.kind==='emb')return; if(!r.doc)r.doc={asp:r.base.h/r.base.w,fs:DEF_FS,callouts:[],marks:[],notes:[]}; var v=Math.round(Math.max(0.5,Math.min(1,gsOf(r)+dl))*100)/100; if(v===gsOf(r))return; if(v>=1)delete r.doc.gs; else r.doc.gs=v; touch(r); renderTitle(); renderSheet(); };   /* 12-17 그림 크기 5%씩 */
+  $('dk2-gs-down').addEventListener('click',function(){ setGs(-0.05); }); $('dk2-gs-up').addEventListener('click',function(){ setGs(0.05); });
   $('dk2-info').addEventListener('click',openInfo); $('dk2-export').addEventListener('click',openExport);
   $('dk2-save').addEventListener('click',function(){ var r=cur(); if(!r||r.kind==='old'||r.kind==='emb')return; refreshPreview(r).then(function(){ renderList(); toast(cloudOk()?'저장했어요':'이 기기에 저장했어요 — 로그인하면 다른 기기와 맞춰져요');
     if(st.side&&typeof window.dk2OnSaved==='function'){ try{ window.dk2OnSaved({id:r.id,itemId:r.itemId||'',name:r.name||'',png:r.png||''}); }catch(e){ console.warn('[도식화] 작지 칸 바꾸기 실패',e); } } }); });   /* 12-03 작지 옆 칸에서 저장하면 작지 도식화 칸도 (index.html dk2OnSaved) */
@@ -999,7 +1010,7 @@ function wire(){
     var r=cur(); if(!r||r.kind==='old'||r.kind==='emb')return; var p=svgPt(e);
     if(st.placing){ var def=allParts().find(function(x){return x.k===st.placing;}), cu=st.custom.find(function(x){return x.id===st.placing;})||assetByKey(r,st.placing), id='p'+Date.now();
       if(!def&&!cu){ st.placing=null; renderAll(); return; }
-      r.parts=r.parts||[]; r.parts.push({id:id,k:def?def.k:'custom',nm:def?def.nm:cu.nm,src:cu?(cu.src||cu.img):null,pn:toN(r,p),s:def?1.4:2.2});
+      r.parts=r.parts||[]; r.parts.push({id:id,k:def?def.k:'custom',nm:def?def.nm:cu.nm,src:cu?(cu.src||cu.img):null,pn:toNP(r,p),s:def?1.4:2.2});
       st.selPart=id; st.placing=null; touch(r); renderAll(); toast((def?def.nm:cu.nm)+' 찍었어요'); return; }
     if(st.addingText){ if(!r.doc)r.doc={asp:r.base.h/r.base.w,fs:DEF_FS,callouts:[],marks:[],notes:[]};   /* 10-20 화살표 없는 설명 글 */
       var tid='t'+Date.now(); r.doc.callouts.push({id:tid,kind:'etc',text:'설명) 내용',value:'',an:toN(r,p),free:true,moved:true,x:p.x,y:p.y-r.doc.fs*0.6});
@@ -1013,7 +1024,7 @@ function wire(){
       var linked=r.doc.callouts.filter(function(c){ return c.ax>=q[0]-pad&&c.ax<=q[0]+q[2]+pad&&c.ay>=q[1]-pad&&c.ay<=q[1]+q[3]+pad; });
       var inner=r.doc.marks.filter(function(o){ return o!==m&&o.r2&&o.r2[0]>=q[0]&&o.r2[1]>=q[1]&&o.r2[0]+o.r2[2]<=q[0]+q[2]&&o.r2[1]+o.r2[3]<=q[1]+q[3]; });
       drag={type:'label',obj:m,linked:linked,inner:inner,last:toN(r,p)}; e.preventDefault(); return; }
-    if(ptEl){ st.selPart=ptEl.getAttribute('data-pid'); st.sel=null; var part=r.parts.find(function(x){return x.id===st.selPart;}), n=toN(r,p);
+    if(ptEl){ st.selPart=ptEl.getAttribute('data-pid'); st.sel=null; var part=r.parts.find(function(x){return x.id===st.selPart;}), n=toNP(r,p);
       drag={type:'part',obj:part,off:[n[0]-part.pn[0],n[1]-part.pn[1]]}; renderSheet(); renderSide(); e.preventDefault(); return; }
     if(coEl){ var c=r.doc.callouts.find(function(x){return x.id===coEl.getAttribute('data-cid');});
       /* 10-20 글 상자는 「상자 옮기기」 없이도 바로 끌어 옮김(웹은 언제나, 폰은 한 번 눌러 고른 상자만 — 화면 밀기와 안 섞이게). 6px 넘게 움직여야 끌기 */
@@ -1024,7 +1035,7 @@ function wire(){
   window.addEventListener('pointermove',function(e){ if(!drag)return; var r=cur(); if(!r)return;
     if(drag.pending){ if(Math.hypot(e.clientX-drag.cx,e.clientY-drag.cy)<6)return; drag.pending=false; }
     var p=svgPt(e), n=toN(r,p); drag.moved=true;
-    if(drag.type==='part')drag.obj.pn=[n[0]-drag.off[0],n[1]-drag.off[1]];
+    if(drag.type==='part'){ var np=toNP(r,p); drag.obj.pn=[np[0]-drag.off[0],np[1]-drag.off[1]]; }
     else if(drag.type==='anchor')drag.obj.an=n;
     else if(drag.type==='label'){ var du=n[0]-drag.last[0],dv=n[1]-drag.last[1]; drag.last=n; [drag.obj].concat(drag.inner).forEach(function(m){ m.rn[0]+=du; m.rn[1]+=dv; }); drag.linked.forEach(function(c){ c.an[0]+=du; c.an[1]+=dv; }); }
     else { var o=drag.obj; o.x=Math.max(10,Math.min(PAGE_W-o.w-10,p.x-drag.ox)); o.y=Math.max(10,Math.min(PAGE_H-o.h-10,p.y-drag.oy)); o.moved=true; }
