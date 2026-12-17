@@ -123,7 +123,7 @@ function _sprRow(r){
   return H;
 }
 function _sprTable(list){
-  var g={}, H='<div class="tw"><table class="main"><colgroup><col style="width:118px"><col style="width:176px"><col><col style="width:220px"><col style="width:235px"></colgroup><thead><tr><th>이미지</th><th>아이템 · 준비</th><th>원부자재 컬러표</th><th>수정사항</th><th>코멘트</th></tr></thead><tbody>';
+  var g={}, H='<div class="tw"><table class="main"><colgroup><col style="width:210px"><col style="width:168px"><col><col style="width:200px"><col style="width:225px"></colgroup><thead><tr><th>이미지</th><th>아이템 · 준비</th><th>원부자재 컬러표</th><th>수정사항</th><th>코멘트</th></tr></thead><tbody>';
   list.forEach(function(r){ var k=r.fcName||'공장 미지정'; (g[k]=g[k]||[]).push(r); });
   Object.keys(g).sort(function(a,b){ return (a==='공장 미지정')-(b==='공장 미지정')||a.localeCompare(b,'ko'); }).forEach(function(k){ H+='<tr class="cat"><td colspan="5">'+esc(k)+' <span class="cnt">'+g[k].length+'건</span></td></tr>'+g[k].sort(function(a,b){return a.nm.localeCompare(b.nm,'ko');}).map(_sprRow).join(''); });
   return H+'</tbody></table></div>';
