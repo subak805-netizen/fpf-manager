@@ -3,7 +3,7 @@
    · 줄 = 자동: 샘플 단계이고 아직 샘플 투입 전인 아이템(_ssRows 그대로). 투입하면 아래 「샘플 투입됨」으로 내려간다.
    · 컬러표 = 아이템의 진짜 자료(it.colors · it.fabrics · it.trims 의 colorLinks)를 그대로 보고 고친다 — 이중 저장 없음.
    · 준비표에만 있는 것은 전부 it.prepData «납작한 맵» 한 칸에: 키마다 따로 동기화(_fm 이 맵을 키 단위로 합친다)되므로 배열로 바꾸지 말 것.
-       pic|id {u,at} 아이템 사진 · seek|id {t,img,at} 찾는 원부자재 · fix|id {t,d,at} 수정사항 · cm|id {t,img,at} 코멘트
+       pic|id {u,at} 아이템 사진 · seek|id {t,img,at} 찾는 원부자재 · art|id {t,img,at} 아트웍 · fix|id {t,d,at} 수정사항 · cm|id {t,img,at} 코멘트
        mp|자재id 원부자재 사진 · sw|자재id|컬러 스와치 사진 · cand|자재id {k,m,at} 후보 자재(통째) · noTrim · jak(회차) · off(뺀 시각)
    ⚠️ 후보는 it.fabrics/trims 에 «넣지 않는다» — 넣으면 원가·발주 계산에 들어간다. 「정함」으로 바꿀 때 옮긴다.
    ⚠️ 컬러 연결(colorLinks)을 처음 만들 때는 반드시 «모든 컬러»에 만든다 — 일부만 있으면 calcSups 가 나머지 컬러를 발주에서 뺀다. */
@@ -75,9 +75,9 @@ function _sprSw(v,x,c){
 }
 function _sprMatImg(it,x){ var u=_sprD(it)['mp|'+x.m.id]; if(u)return u; if(x.kind==='f'){ var e=_fabE(x.m.supplier,x.m.name); if(e&&Array.isArray(e.swatches)&&e.swatches[0])return e.swatches[0]; } return ''; }
 function _sprA(a,id,more){ return ' data-spr="'+a+'" data-id="'+esc(id)+'"'+(more||''); }
-function _sprChart(it){
+function _sprChart(it,row){
   var cs=_sprColors(it), ms=_sprMats(it), id=it.id;
-  var add='<div><button type="button" class="add"'+_sprA('addm',id)+'>＋ 원단·부자재</button><button type="button" class="add"'+_sprA('addc',id)+'>＋ 컬러</button></div>';
+  var add='<div><button type="button" class="add"'+_sprA('addm',id)+'>＋ 원단·부자재</button><button type="button" class="add"'+_sprA('addc',id)+'>＋ 컬러</button>'+((row&&!_sprArtOn(it))?'<button type="button" class="add"'+_sprA('arton',id)+'>＋ 아트웍</button>':'')+'</div>';
   if(!cs.length&&!ms.length)return '<div class="none">아직 정한 원부자재와 컬러가 없습니다.</div>'+add;
   var H='<table class="ct"><thead><tr><th class="m">원부자재</th>'+(cs.length?cs:['컬러 미정']).map(function(c){return '<th>'+esc(c)+'</th>';}).join('')+'</tr></thead><tbody>';
   if(!ms.length)H+='<tr><td class="m" colspan="'+(Math.max(1,cs.length)+1)+'"><span>원단·부자재를 넣으면 여기에 줄이 생깁니다.</span></td></tr>';
@@ -101,6 +101,9 @@ function _sprNotes(it,pre,ph,btn){
     +'<div class="in"><input type="text" id="spr-'+pre+'-'+esc(id)+'" data-add="'+pre+'" data-id="'+esc(id)+'" placeholder="'+esc(ph)+'"><button type="button" class="btn"'+_sprA('npic',id,' data-p="'+pre+'"')+'>사진</button><button type="button" class="btn"'+_sprA('nadd',id,' data-p="'+pre+'"')+'>'+btn+'</button></div>';
 }
 function _sprSeek(it){ return '<div class="seek" data-id="'+esc(it.id)+'" data-drop="seek"><b>찾는 원부자재</b>'+_sprNotes(it,'seek','어떤 걸로 찾을지 적기','적기')+'</div>'; }
+/* 아트웍 — 하는 아이템만: 평소엔 「＋ 아트웍」 버튼, 누르면(prepData.art) 칸이 생긴다. 적은 게 있으면 늘 보인다 */
+function _sprArtOn(it){ return !!_sprD(it).art||_sprList(it,'art').length>0; }
+function _sprArt(it){ if(!_sprArtOn(it))return ''; return '<div class="seek art" data-id="'+esc(it.id)+'" data-drop="art"><b>아트웍'+(_sprList(it,'art').length?'':'<button type="button" class="lk"'+_sprA('artoff',it.id)+'>안 함</button>')+'</b>'+_sprNotes(it,'art','어떤 아트웍을 넣을지 적기','적기')+'</div>'; }
 function _sprRow(r){
   var it=r.it, id=it.id, c=_sprChecks(it,r), d=_sprD(it), inn=_sprIn(r), rn=_ssRound(r), act=_ssGetAct(r);
   var pics=_sprList(it,'pic'), sk=lsSketchOf(it).src, rs=_scRounds(it).length;
@@ -116,7 +119,7 @@ function _sprRow(r){
   if(inn)H+='<span class="mt">샘플 투입 '+esc(act.samIn?_ssMD(act.samIn):'됨')+'</span>'+((act.samIn&&!act.samOut&&!act.deliv&&!_ssGetDone(r))?'<button type="button" class="lk"'+_sprA('undo',id)+'>투입 취소</button>':'');
   else H+='<button type="button" class="btn'+(_sprReady(r)?' g':'')+'"'+_sprA('inn',id)+'>샘플 투입</button>';
   H+='</div><div><button type="button" class="lk"'+_sprA('jopen',id)+'>작지 열기</button>'+(rs?'<button type="button" class="lk"'+_sprA('sc',id)+'>샘플 코멘트 '+rs+'회차</button>':'')+(inn?'':'<button type="button" class="lk"'+_sprA('off',id)+'>빼기</button>')+'</div></td>';
-  H+='<td data-l="원부자재">'+_sprSeek(it)+_sprChart(it)+'</td>';
+  H+='<td data-l="원부자재">'+_sprSeek(it)+_sprChart(it,true)+_sprArt(it)+'</td>';
   H+='<td data-l="수정사항">'+_sprList(it,'fix').map(function(e){ return '<div class="fx'+(e.v.d?' done':'')+'"><label><input type="checkbox" data-fix="'+esc(e.k)+'" data-id="'+esc(id)+'"'+(e.v.d?' checked':'')+'><span>'+esc(e.v.t)+'</span></label><button type="button" class="del"'+_sprA('del',id,' data-k="'+esc(e.k)+'"')+' aria-label="지우기">×</button></div>'; }).join('')
     +'<div class="in"><input type="text" id="spr-fix-'+esc(id)+'" data-add="fix" data-id="'+esc(id)+'" placeholder="수정할 내용"><button type="button" class="btn"'+_sprA('nadd',id,' data-p="fix"')+'>추가</button></div></td>';
   H+='<td data-l="코멘트" data-id="'+esc(id)+'" data-drop="cm">'+_sprNotes(it,'cm','코멘트','등록')+'</td></tr>';
@@ -181,7 +184,7 @@ function _sprUp(f,id){
   },function(e){ showToast('사진을 읽지 못했어요',3000); throw e; });
 }
 function _sprPut(t,files){
-  [].slice.call(files||[],0,t.p==='pic'?20:1).reduce(function(p,f){ return p.then(function(){ return _sprUp(f,t.id).then(function(u){
+  [].slice.call(files||[],0,(t.p==='pic'||t.p==='art')?20:1).reduce(function(p,f){ return p.then(function(){ return _sprUp(f,t.id).then(function(u){
     var it=S.items[t.id]; if(!it)return;   /* 올리는 동안 동기화로 아이템이 바뀌었을 수 있어 다시 찾는다 */
     if(t.p==='pic')_sprSet(it,'pic|'+uid(),{u:u,at:Date.now()});
     else if(t.p==='mp')_sprSet(it,'mp|'+t.m,u);
@@ -191,7 +194,7 @@ function _sprPut(t,files){
   }).catch(function(e){ console.warn('[준비표 사진]',e); }); }); },Promise.resolve());
 }
 function _sprTarget(n){ n=n&&n.closest&&n.closest('#sprep-body [data-drop]'); if(!n)return null; var it=S.items[n.dataset.id]; if(!it)return null; return {el:n,p:n.dataset.drop,id:it.id,m:n.dataset.m||'',c:n.dataset.j!=null?_sprColors(it)[+n.dataset.j]:''}; }
-function _sprPick(t){ var i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.multiple=(t.p==='pic'); i.style.display='none'; document.body.appendChild(i); i.onchange=function(){ _sprPut(t,i.files); i.remove(); }; i.click(); }
+function _sprPick(t){ var i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.multiple=(t.p==='pic'||t.p==='art'); i.style.display='none'; document.body.appendChild(i); i.onchange=function(){ _sprPut(t,i.files); i.remove(); }; i.click(); }
 function _sprClose(){ var o=document.getElementById('spr-ov'); if(o)o.remove(); }
 function _sprBox(html){ _sprClose(); var o=document.createElement('div'); o.id='spr-ov'; o.innerHTML='<form class="bx">'+html+'</form>'; document.body.appendChild(o); o.querySelector('form').onsubmit=function(e){e.preventDefault();}; o.addEventListener('click',function(e){ if(e.target===o||(e.target.closest&&e.target.closest('[data-x]')))_sprClose(); }); return o; }
 function _sprView(u,opt){
@@ -278,6 +281,8 @@ function _sprClick(e){
   else if(a==='cdel'){ if(confirm('이 후보를 지울까요?')){ _sprSet(it,'cand|'+d.m,null); _sprDone(); } }
   else if(a==='addm')_sprAddMat(it);
   else if(a==='addc')_sprAddColor(it);
+  else if(a==='arton'){ _sprSet(it,'art',1); _sprDone(); var ai=document.getElementById('spr-art-'+it.id); if(ai)ai.focus({preventScroll:true}); }
+  else if(a==='artoff'){ _sprSet(it,'art',null); _sprDone(); }
   else if(a==='nadd')_sprAdd(it,d.p);
   else if(a==='npic')_sprPick({p:d.p,id:it.id});
   else if(a==='del'){ if(confirm('지울까요?')){ _sprSet(it,d.k,null); _sprDone(); } }
