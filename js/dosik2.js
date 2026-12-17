@@ -1089,5 +1089,37 @@ window.dk2UnmountSide=function(){
 /* 작지 「도식화」 버튼(dosikPick)이 새 도식화도 고를 수 있게 — 저장 때 만든 그림을 씀 */
 /* 12-04a 작지 자수 시트 불러오기(위치 칸·도안 칸)에서는 자수 도안(kind:'emb')도 — opt.emb=도식화+자수 도안, opt.onlyEmb=자수 도안만. 그림 = 올린 그림(base) 그대로.
    (사용자 「자수도안은 자수 탭 불러오기에 안떠」 — 12-03h 때 빼 두고 「2단계」로 미뤘던 것) 지시서 도식화 칸 등 다른 칸은 예전대로 도식화만 */
-window.dk2PickList=function(opt){ var wE=!!(opt&&opt.emb), oE=!!(opt&&opt.onlyEmb); return idbAll().then(function(rows){ return rows.filter(function(o){ if(o.id==='__myparts'||o.del)return false; if(o.kind==='emb')return (wE||oE)&&!!(o.base&&(o.base.url||o.base.data)); return !oE&&!!(o.png||o.pngUrl); }).map(function(o){ var e=o.kind==='emb'; return {id:'v2:'+o.id,name:o.name||'',code:o.code||'',png:e?(o.base.url||o.base.data):(o.pngUrl||o.png),updated:o.updated||0,emb:e,itemId:o.itemId||''}; }); }).catch(function(){ return []; }); };
+/* 12-17a 카드엔 작은 그림(thumb) — png 는 예전처럼 원본(작지에 넣는 그림). tid·tk = 작은 그림 만들 때 쓰는 id·열쇠 */
+window.dk2PickList=function(opt){ var wE=!!(opt&&opt.emb), oE=!!(opt&&opt.onlyEmb); return Promise.all([idbAll(),thAll()]).then(function(two){ var rows=two[0], tm=two[1]||{}; return rows.filter(function(o){ if(o.id==='__myparts'||o.del)return false; if(o.kind==='emb')return (wE||oE)&&!!(o.base&&(o.base.url||o.base.data)); return !oE&&!!(o.png||o.pngUrl); }).map(function(o){ var e=o.kind==='emb', src=e?(o.base.url||o.base.data):(o.pngUrl||o.png), k=thKey(src,o.updated), t=tm[o.id]; return {id:'v2:'+o.id,name:o.name||'',code:o.code||'',png:src,updated:o.updated||0,emb:e,itemId:o.itemId||'',tid:o.id,tk:k,thumb:(t&&t.k===k&&t.d)||''}; }); }).catch(function(){ return []; }); };
+/* ---------- 12-17a 작은 그림 — 작지 「도식화 불러오기」 카드용 (사용자 「불러오기가 너무 느려」) ----------
+   카드마다 원본 PNG(3968×2334, 장당 0.4~1.9MB · 27장 31MB, 클라우드가 max-age=0 이라 열 때마다 다시 확인)를 받아 풀어서 느렸음.
+   → 기기에 작은 그림(가로 440px)을 한 번 만들어 따로 IDB(fpfDosik2Thumb)에 두고 카드엔 그것만. 원본 주소나 고친 시각이 바뀌면 다시 만듦.
+   도식화 기록·동기화(fpfDosik2 · fpm_dosik2)는 안 건드림. 작지에 넣는 그림은 예전처럼 원본(dosikChoose → _tpPutSketch 복사본). */
+var TH_W=440, TH_H=300, TH_NET=12, _thDb=null, _thQ=[], _thNet=0, _thCpuQ=[], _thCpu=0, _thJob={};   /* 받기는 12개씩 동시에(받는 시간이 대부분 — 6개면 27장 11초·12개 이상이면 5초대), 줄이기는 하나씩(아이패드 메모리) */
+function thIdb(){ if(_thDb)return _thDb; _thDb=new Promise(function(res,rej){ try{ var rq=indexedDB.open('fpfDosik2Thumb',1); rq.onupgradeneeded=function(){ var db=rq.result; if(!db.objectStoreNames.contains('t'))db.createObjectStore('t',{keyPath:'id'}); }; rq.onsuccess=function(){ var db=rq.result; db.onversionchange=function(){ try{db.close();}catch(e){} _thDb=null; }; res(db); }; rq.onerror=function(){rej(rq.error);}; }catch(e){rej(e);} }); _thDb.catch(function(){ _thDb=null; }); return _thDb; }
+function thAll(){ return thIdb().then(function(db){ return new Promise(function(res,rej){ var m={}, cr=db.transaction('t','readonly').objectStore('t').openCursor(); cr.onsuccess=function(){ var c=cr.result; if(c){ m[c.value.id]=c.value; c.continue(); } else res(m); }; cr.onerror=function(){rej(cr.error);}; }); }).catch(function(){ return {}; }); }
+function thPut(o){ return thIdb().then(function(db){ return new Promise(function(res,rej){ var tx=db.transaction('t','readwrite'); tx.objectStore('t').put(o); tx.oncomplete=function(){res(true);}; tx.onerror=function(){rej(tx.error);}; }); }).catch(function(){ return false; }); }
+function thKey(src,updated){ src=String(src||''); return (/^data:/.test(src)?('d'+src.length):src)+'|'+(updated||0); }
+function thImg(b){ return (typeof createImageBitmap==='function'?createImageBitmap(b):Promise.reject(0)).catch(function(){ return new Promise(function(res,rej){ var u=URL.createObjectURL(b), im=new Image(); im.onload=function(){ URL.revokeObjectURL(u); res(im); }; im.onerror=function(){ URL.revokeObjectURL(u); rej(new Error('그림을 못 읽음')); }; im.src=u; }); }); }
+function thBlob(src){ return /^data:/.test(src)?Promise.resolve().then(function(){ return dataToBlob(src); }):fetch(src).then(function(x){ if(!x.ok)throw new Error('HTTP '+x.status); return x.blob(); }); }
+function thDraw(b){
+  return thImg(b).then(function(im){
+    var w=im.width||im.naturalWidth, h=im.height||im.naturalHeight; if(!w||!h)throw new Error('빈 그림');
+    var s=Math.min(1,TH_W/w,TH_H/h), tw=Math.max(1,Math.round(w*s)), th=Math.max(1,Math.round(h*s)), cur=im, cw=w, ch=h, tmp=null;
+    while(cw/2>=tw*1.5){ var nw=Math.round(cw/2), nh=Math.round(ch/2), c=document.createElement('canvas'); c.width=nw; c.height=nh; var x=c.getContext('2d'); x.imageSmoothingQuality='high'; x.drawImage(cur,0,0,nw,nh); if(tmp)tmp.width=tmp.height=0; tmp=c; cur=c; cw=nw; ch=nh; }   /* 반씩 줄여 가며 — 가는 선이 끊기지 않게 */
+    var out=document.createElement('canvas'); out.width=tw; out.height=th; var ox=out.getContext('2d'); ox.fillStyle='#fff'; ox.fillRect(0,0,tw,th); ox.imageSmoothingQuality='high'; ox.drawImage(cur,0,0,tw,th);
+    try{ if(im.close)im.close(); }catch(e){} if(tmp)tmp.width=tmp.height=0;
+    var d=out.toDataURL('image/webp',0.86); if(!/^data:image\/webp/.test(d))d=out.toDataURL('image/jpeg',0.88); out.width=out.height=0; return d;
+  });
+}
+function thByPri(a,b){ return a.pri-b.pri; }
+function thPump(){ while(_thNet<TH_NET&&_thQ.length){ _thQ.sort(thByPri); thFetchJob(_thQ.shift()); } while(_thCpu<1&&_thCpuQ.length){ _thCpuQ.sort(thByPri); thDrawJob(_thCpuQ.shift()); } }
+function thDone(j,d,e){ delete _thJob[j.id+'|'+j.k]; j.blob=null; if(d)j.res(d); else j.rej(e||new Error('작은 그림 못 만듦')); }
+function thFetchJob(j){ _thNet++; thBlob(j.src).then(function(b){ j.blob=b; _thCpuQ.push(j); },function(e){ thDone(j,null,e); }).then(function(){ _thNet--; thPump(); }); }
+function thDrawJob(j){ _thCpu++; thDraw(j.blob).then(function(d){ return thPut({id:j.id,k:j.k,d:d}).then(function(){ thDone(j,d); }); }).catch(function(e){ thDone(j,null,e); }).then(function(){ _thCpu--; thPump(); }); }
+/* 작은 그림 하나(dataURL) — 없으면 원본을 받아 만들어 둠. pri 작을수록 먼저(창에 위에 있는 카드부터, 미리 준비는 1000+) */
+window.dk2Thumb=function(id,k,src,pri){ var key=id+'|'+k, j=_thJob[key]; pri=(pri==null)?999:pri; if(j){ if(pri<j.pri)j.pri=pri; return j.p; }
+  j={id:id,k:k,src:src,pri:pri}; j.p=new Promise(function(res,rej){ j.res=res; j.rej=rej; }); _thJob[key]=j; _thQ.push(j); thPump(); return j.p; };
+/* 작지를 열면 뒤에서 미리 — 아직 없는 작은 그림만(창을 열 때 이미 준비돼 있게). 한 번 만든 건 기기에 남음 */
+window.dk2ThumbWarm=function(){ return window.dk2PickList({emb:true}).then(function(list){ list.forEach(function(p,i){ if(!p.thumb&&p.tid&&p.png)window.dk2Thumb(p.tid,p.tk,p.png,1000+i).catch(function(){}); }); }); };
 })();
