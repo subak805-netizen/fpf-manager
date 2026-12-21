@@ -5196,7 +5196,7 @@ window._abkCache=window._abkCache||[]; window._hbkCache=window._hbkCache||[]; wi
    ⚠️ 배포할 때마다 APP_BUILD를 올릴 것. 안 올리면 '최신 아님' 알림이 안 뜬다.
    ⚠️ 서버 버전은 APP_BUILD 앞의 BUILD 주석표시로 찾는다 — 그 표시를 지우지 말 것.
       (주석 안에 그 표시를 그대로 쓰면 주석이 거기서 닫혀 문법이 깨진다 — 실제로 한 번 겪음) */
-var APP_BUILD=/*BUILD*/'2026-12-21a';
+var APP_BUILD=/*BUILD*/'2026-12-21b';
 function _verFmt(ts){
   if(!ts)return '기록 없음';
   var d=new Date(ts); if(isNaN(d))return String(ts);
@@ -48299,16 +48299,21 @@ function tpSpatMatSnap(it){
   var cp=function(a){ try{return JSON.parse(JSON.stringify(a||[]));}catch(e){return [];} };
   return {at:(typeof todayISO==='function'?todayISO():''),fabrics:cp(it.fabrics),trims:cp(it.trims)};
 }
+/* 12-21b 빈 굳힘(자재 넣기 전에 굳은 것)은 굳힌 게 아님 — 지금 쓰는 마지막 회차만 최신을 따라감. 지난 회차는 그대로(그때 뭘로 보냈는지 모르는데 지금 자재를 보이면 안 됨).
+   신고 「왜 샘플 지시서에만 자재 정보가 안뜨지」(메쉬 숏츠: 회차 추가 때 1차가 빈 채로 굳고, 2차를 지워도 안 풀림) */
+function _tpMatEmpty(m){ return !m||(!(m.fabrics||[]).length&&!(m.trims||[]).length); }
+function _tpMatOf(k){ var d=tpData()||{}, m=(d[k]||{}).mat; if(!m)return null; if(_tpMatEmpty(m)){ var rs=tpSpatRounds(); if(rs[rs.length-1]===k)return null; } return m; }
 /* 이 회차가 보여줄 원·부자재 「가짜 아이템」 — 굳혔으면 그때 것, 아니면 지금 아이템 것 */
 function tpSpatMatIt(it,k){
-  var d=tpData()||{}, m=(d[k]||{}).mat;
+  var m=_tpMatOf(k);
   if(!m||(!Array.isArray(m.fabrics)&&!Array.isArray(m.trims)))return it;
   return {colors:it.colors,sizes:it.sizes,fabrics:m.fabrics||[],trims:m.trims||[]};
 }
-function tpSpatFrozenAt(k){ var d=tpData()||{}; var m=(d[k]||{}).mat; return (m&&m.at)||''; }
+function tpSpatFrozenAt(k){ var m=_tpMatOf(k); return (m&&m.at)||''; }
 function tpSetBaseNone(v){ tpSet('baseNone',!!v); tpRender(); }   /* 12-17d 베이스 품번 줄 빼기·다시 넣기 */
 function tpSpatFreeze(k){
   var d=tpData(),it=tpItem(); if(!d||!it)return;
+  if(_tpMatEmpty(it)){ if(typeof showToast==='function')showToast('아이템에 원·부자재가 아직 없어서 굳힐 게 없어요'); return; }   /* 12-21b */
   var _preI=(typeof _entPre==='function')?_entPre('items',_tpItemId):null;
   if(!d[k])d[k]={}; d[k].mat=tpSpatMatSnap(it);
   if(typeof _entMechAbsorb==='function'){try{_entMechAbsorb('items',_tpItemId,_preI);}catch(e){}}
@@ -48332,7 +48337,7 @@ function tpAddSpatRound(){
   var _preI=(typeof _entPre==='function')?_entPre('items',_tpItemId):null;
   /* ① 직전 회차의 원·부자재를 지금 그대로 굳힌다 — 「그 회차엔 뭘로 보냈는지」가 남게 */
   if(!d[prev])d[prev]={};
-  if(!d[prev].mat)d[prev].mat=tpSpatMatSnap(it);
+  if(_tpMatEmpty(d[prev].mat)){ d[prev].mat=tpSpatMatSnap(it); d[prev].mat.auto=1; }   /* 12-21b auto=회차 추가가 굳힌 것 → 그 회차를 지우면 풀림 */
   /* ② 새 회차 = 직전 회차 통째 복사. 단 굳힘(mat)은 안 물려받고(=늘 최신), 전달일은 비운다 */
   var cp={}; try{ cp=JSON.parse(JSON.stringify(d[prev]||{})); }catch(e){ cp={}; }
   delete cp.mat; cp.date='';
@@ -48354,6 +48359,7 @@ function tpDelSpatRound(k){
   if(!confirm(tpSpatLbl(k)+' 지시서를 지울까요? (이 회차에 적은 내용 · 샘플 사진 · 개선사항도 지워져요)'))return;
   var _preI=(typeof _entPre==='function')?_entPre('items',_tpItemId):null;
   rs.splice(i,1);
+  try{ var _lk=rs[rs.length-1]; if(i===rs.length&&d[_lk]&&d[_lk].mat&&d[_lk].mat.auto)delete d[_lk].mat; }catch(e){}   /* 12-21b 다시 마지막이 된 회차 — 자동으로 굳은 것만 풀기(직접 굳힌 건 그대로) */
   try{ delete d[k]; if(d.images){ delete d.images[tpSpatSketchSlot(k)]; var _sb=tpSmpBase(k), _qb=tpQcBase(k); TP_SMP_SLOTS.forEach(function(x){ delete d.images[_sb+x[0]]; delete d.images[_qb+x[0]]; }); } if(d.qcr&&d.qcr[k])delete d.qcr[k]; }catch(e){}   /* 11-12 그 회차 샘플 사진·개선사항도 */
   if(typeof _entMechAbsorb==='function'){try{_entMechAbsorb('items',_tpItemId,_preI);}catch(e){}}
   try{saveData();}catch(e){}
