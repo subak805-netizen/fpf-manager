@@ -147,7 +147,7 @@ function _sprSects(list){
 /* 12-17m 구분 제목 모양도 라인시트와 같게(요청 「이렇게 구분지어줘」) */
 function _sprHead(x){ return '<div class="hd-'+x.lv+'">'+esc(x.t)+(x.lv==='ct1'?' ('+x.n+')':' — '+x.n+' STYLES')+'</div>'; }
 function _sprTable(list){
-  var g={}, H='<div class="tw"><table class="main"><colgroup><col style="width:210px"><col style="width:168px"><col><col style="width:200px"><col style="width:225px"></colgroup><thead><tr><th>이미지</th><th>아이템 · 준비</th><th>원부자재 컬러표</th><th>수정사항</th><th>코멘트</th></tr></thead><tbody>';
+  var g={}, H='<div class="tw"><table class="main"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"></colgroup><thead><tr><th>이미지</th><th>아이템 · 준비</th><th>원부자재 컬러표</th><th>수정사항</th><th>코멘트</th></tr></thead><tbody>';
   _sprSects(list).forEach(function(x){ H+=x.r?_sprRow(x.r):'<tr class="cat"><td colspan="5">'+_sprHead(x)+'</td></tr>'; });
   return H+'</tbody></table></div>';
 }
