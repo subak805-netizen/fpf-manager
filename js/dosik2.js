@@ -94,6 +94,14 @@ function touch(r){ r=r||cur(); if(!r||r.kind==='old')return; r.ver=(r.ver||0)+1;
 function cloudOk(){ return !!(window.fbDB&&window.fbUser&&window.fbStorage); }
 function cloudDoc(){ return window.fbDB.collection('users').doc(window.fbUser.uid).collection('data').doc('fpm_dosik2'); }
 function upload(path,blob){ var ref=window.fbStorage.ref().child(path); return ref.put(blob).then(function(){return ref.getDownloadURL();}); }
+/* 12-22a 글 파일 받기 — 막 올린 파일은 몇 초 동안 주소가 오류 답({"error":…})을 줌. 그걸 도식화로 알고 합쳐서 이름이 빈칸이 되던 것 → 이 도식화 파일이 맞는지 보고, 아니면 잠깐 뒤 다시 */
+function getRec(url,id,left){
+  left=left==null?2:left;
+  return fetch(url,{cache:'no-store'}).then(function(x){ if(!x.ok)throw new Error('DK2_NOREC'); return x.json(); })
+    .then(function(j){ if(!j||j.id!==id||!j.base)throw new Error('DK2_NOREC'); return j; })
+    .catch(function(e){ if(left<=0)throw new Error('DK2_NOREC'); return new Promise(function(ok){ setTimeout(ok,1500); }).then(function(){ return getRec(url,id,left-1); }); });
+}
+window._dk2GetRec=getRec;   /* 시험용 */
 function dataToBlob(u){ var i=u.indexOf(','),head=u.slice(0,i),b=atob(u.slice(i+1)),a=new Uint8Array(b.length); for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k); return new Blob([a],{type:(head.match(/data:([^;]+)/)||[])[1]||'application/octet-stream'}); }
 function jeq(a,b){ return JSON.stringify(a===undefined?null:a)===JSON.stringify(b===undefined?null:b); }
 function snapOf(r){ var c=clean(r); return JSON.stringify({name:c.name,itemId:c.itemId,code:c.code,del:c.del,orient:c.orient,kind:c.kind,memo:c.memo,pdf:c.pdf,base:{url:c.base.url,w:c.base.w,h:c.base.h},doc:c.doc,parts:c.parts}); }
@@ -154,7 +162,8 @@ function cloudPush(r,_try){
     base0=rem?(rem.updated||0):0;
     if(!rem||!rem.jsonUrl||!r.syncU||(rem.updated||0)<=r.syncU||rem.updated===r.updated)return;   /* 기준(syncU) 없는 판 = 예전처럼 그대로 올림 */
     /* 클라우드에 이 기기가 모르는 새 판이 있음 → 받아서 합친 뒤 올림 */
-    return fetch(rem.jsonUrl,{cache:'no-store'}).then(function(x){return x.json();}).then(function(j){
+    return getRec(rem.jsonUrl,r.id).catch(function(e){ if(_try<4)throw e; return null; }).then(function(j){
+      if(!j)return;   /* 여러 번 해도 글 파일이 없음 = 합칠 게 없음 → 이 기기 것을 올림(영영 못 올리는 일 막기) */
       mergeRemote(r,normalizeRec(j)); r.syncU=rem.updated; r.updated=Math.max(Date.now(),(rem.updated||0)+1); merged=true;
       console.info('[도식화] 다른 곳에서 바뀐 판을 받아 합쳤어요',r.id);
       if(r.kind==='emb')return;
@@ -184,6 +193,7 @@ function cloudPush(r,_try){
       return true; })
     .catch(function(e){ if(e&&e.message==='DK2_STALE'&&jp)window.fbStorage.ref().child(jp).delete().catch(function(){});   /* 못 쓴 내 글 파일 지움 */
       if(e&&e.message==='DK2_STALE'&&_try<4){ console.info('[도식화] 올리는 사이 다른 곳이 먼저 저장 — 합쳐서 다시',r.id); return 'retry'; }
+      if(e&&e.message==='DK2_NOREC'&&_try<4){ console.info('[도식화] 클라우드 글 파일을 아직 못 받음 — 다시',r.id); return 'retry'; }   /* 합칠 판을 못 받으면 덮지 않고 처음부터 다시 */
       console.warn('[도식화] 클라우드 올리기 실패 — Storage 규칙(dosik2/ 경로) 확인',e); return false; })
     .then(function(ok){ r._pushing=null;
       if(ok==='retry')return cloudPush(r,_try+1);
@@ -199,7 +209,7 @@ function pullFrom(items){
       if(loc.updated===rem.updated&&(loc.syncU!==rem.updated||!loc.snap)){ loc.syncU=rem.updated; loc.snap=snapOf(loc); saveLocal(loc); }   /* 같은 판 = 기준 잡기 */
       return; }
     if(loc&&loc.syncU===rem.updated)return;
-    chain=chain.then(function(){ return fetch(rem.jsonUrl,{cache:'no-store'}).then(function(x){return x.json();}).then(function(j){
+    chain=chain.then(function(){ return getRec(rem.jsonUrl,id).then(function(j){
       var r=normalizeRec(j), cur2=st.recs.find(function(x){return x.id===id;});
       if(cur2&&cur2._pushing)return;
       if(cur2&&isDirty(cur2)){                                 /* 이 기기에도 아직 안 올린 고친 것 → 합쳐서 다시 올림 */
