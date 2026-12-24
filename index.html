@@ -5196,7 +5196,7 @@ window._abkCache=window._abkCache||[]; window._hbkCache=window._hbkCache||[]; wi
    ⚠️ 배포할 때마다 APP_BUILD를 올릴 것. 안 올리면 '최신 아님' 알림이 안 뜬다.
    ⚠️ 서버 버전은 APP_BUILD 앞의 BUILD 주석표시로 찾는다 — 그 표시를 지우지 말 것.
       (주석 안에 그 표시를 그대로 쓰면 주석이 거기서 닫혀 문법이 깨진다 — 실제로 한 번 겪음) */
-var APP_BUILD=/*BUILD*/'2026-12-22a';
+var APP_BUILD=/*BUILD*/'2026-12-24a';
 function _verFmt(ts){
   if(!ts)return '기록 없음';
   var d=new Date(ts); if(isNaN(d))return String(ts);
@@ -33468,6 +33468,15 @@ function clEnsure(){
 }
 function _clBrands(){ return (S.brands||[]).map(function(b){var id=b.id||b;return {id:id,name:b.name||(typeof getBrandName==='function'?(getBrandName(id)||''):'')||String(id)};}); }
 function _clBrandName(id){ if(!id)return '미지정'; var b=_clBrands().find(function(x){return x.id===id;}); return b?b.name:((typeof getBrandName==='function'&&getBrandName(id))||'미지정'); }
+/* 12-24a 브랜드를 안 고른 줄은 이름으로 나눔 (사용자 「이름에 아루드 들어가면 아루드, 프루토 들어가면 프루토로」).
+   새로 적힐 때만 — 나중에 손으로 옮긴 브랜드는 안 건드림. 두 이름이 다 있으면 못 정하니 미지정 그대로. */
+var _CL_AUTO_BRAND=['아루드','프루토'];
+function _clAutoBrand(name){
+  var n=String(name||''),hit=_CL_AUTO_BRAND.filter(function(k){return n.indexOf(k)>=0;});
+  if(hit.length!==1)return '';
+  var b=_clBrands().find(function(x){return String(x.name||'').indexOf(hit[0])>=0;});
+  return b?b.id:'';
+}
 function _clRecentNames(){
   var cl=clEnsure(),seen={},out=[];
   cl.entries.slice().sort(function(a,b){return (b.date||'').localeCompare(a.date||'');}).forEach(function(e){if(e.name&&!seen[e.name]){seen[e.name]=1;out.push(e.name);}});
@@ -33504,7 +33513,7 @@ function clAddEntry(o){
   var cl=clEnsure();
   cl.entries.push({id:(typeof uid==='function'?uid():'cl'+Date.now()+Math.floor(Math.random()*1000)),
     date:o.date||(typeof todayISO==='function'?todayISO():today()),
-    brandId:o.brandId||'',name:o.name||'택배',dir:(o.dir==='recv'?'recv':'send'),
+    brandId:o.brandId||_clAutoBrand(o.name),name:o.name||'택배',dir:(o.dir==='recv'?'recv':'send'),
     pay:(o.pay==='col'||o.pay==='pre')?o.pay:'',amount:+o.amount||0,memo:o.memo||'',settled:false});
   saveData(); renderCourierLedger();
 }
@@ -33530,7 +33539,7 @@ function clQuickNL(){
   var cl=clEnsure(),base=(typeof todayISO==='function'?todayISO():today());
   o.names.forEach(function(nm,i){
     cl.entries.push({id:(typeof uid==='function'?uid():'cl'+Date.now()+'_'+i+Math.floor(Math.random()*1000)),
-      date:o.date||base,brandId:o.brandId||'',name:nm,dir:o.dir,pay:o.pay,amount:+o.amount||0,memo:'',settled:false});
+      date:o.date||base,brandId:o.brandId||_clAutoBrand(nm),name:nm,dir:o.dir,pay:o.pay,amount:+o.amount||0,memo:'',settled:false});
   });
   saveData(); renderCourierLedger();
   showToast(''+_clBrandName(o.brandId)+' · '+o.names.length+'건 추가'+(o.date?' ('+o.date.slice(5).replace('-','/')+')':''));
@@ -33541,7 +33550,7 @@ function clQuickBtn(){
   var de=document.getElementById('cl-date');var date=(de&&de.value)||(typeof todayISO==='function'?todayISO():today());
   var names=raw.split(/[,，、·]/).map(function(x){return x.trim();}).filter(Boolean);if(!names.length)names=[raw];
   var cl=clEnsure();
-  names.forEach(function(nm,i){cl.entries.push({id:(typeof uid==='function'?uid():'cl'+Date.now()+'_'+i+Math.floor(Math.random()*1000)),date:date,brandId:window._clBrand||'',name:nm,dir:window._clDir||'send',pay:window._clPay||'',amount:amt,memo:'',settled:false});});
+  names.forEach(function(nm,i){cl.entries.push({id:(typeof uid==='function'?uid():'cl'+Date.now()+'_'+i+Math.floor(Math.random()*1000)),date:date,brandId:window._clBrand||_clAutoBrand(nm),name:nm,dir:window._clDir||'send',pay:window._clPay||'',amount:amt,memo:'',settled:false});});
   saveData();renderCourierLedger();
   showToast(''+names.length+'건 추가'+(date?' ('+date.slice(5).replace('-','/')+')':''));
 }
@@ -33872,7 +33881,7 @@ function _ciLogLedger(picks){
       var st=window._ciB.cards[f.id]||{};
       var dup=cl.entries.some(function(e){return e.date===t&&e.name===f.name&&(e.memo||'').indexOf('송장')>=0;});
       if(dup){skipped++;return;}
-      var brandId=(f.id&&f.id.slice(0,3)==='br_')?f.id.slice(3):(st.brand||'');
+      var brandId=(f.id&&f.id.slice(0,3)==='br_')?f.id.slice(3):(st.brand||_clAutoBrand(f.name));
       cl.entries.push({id:(typeof uid==='function'?uid():'cl'+Date.now()+Math.floor(Math.random()*100000)),
         date:t,brandId:brandId,name:f.name,dir:'send',
         pay:(st.fare==='chak'?'col':'pre'),amount:4000,
